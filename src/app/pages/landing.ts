@@ -1,7 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { Router } from '@angular/router';
-import { Auth, GoogleAuthProvider, signInWithPopup, user } from '@angular/fire/auth';
+import { Auth, GoogleAuthProvider, getRedirectResult, signInWithPopup, signInWithRedirect, user } from '@angular/fire/auth';
 import { take } from 'rxjs';
 import { IconComponent } from '../components/icon';
 import { PhoneShotComponent } from '../components/phone-shot';
@@ -74,18 +74,42 @@ export class LandingComponent {
   constructor() {
     // Signed-in people came for their planner, not the pitch.
     user(this.auth).pipe(take(1)).subscribe((u) => { if (u) this.router.navigate(['/day']); });
+    // Back from a Google redirect: finish signing in, or say why it failed.
+    getRedirectResult(this.auth)
+      .then((result) => { if (result?.user) this.router.navigate(['/day']); })
+      .catch((e) => this.fail(e));
   }
 
   async login() {
     this.busy.set(true);
     this.error.set('');
+    const provider = new GoogleAuthProvider();
     try {
-      const result = await signInWithPopup(this.auth, new GoogleAuthProvider());
+      // Where the sign-in handler is on our own domain, a full-page redirect is the
+      // most reliable flow (popups fail in in-app browsers such as the one in Claude
+      // or Instagram). Elsewhere (previews, localhost) the handler is on another
+      // domain, where Safari blocks redirect sign-in, so use a popup there.
+      if (this.auth.config.authDomain === location.hostname) {
+        await signInWithRedirect(this.auth, provider);
+        return; // The page navigates to Google.
+      }
+      const result = await signInWithPopup(this.auth, provider);
       if (result.user) this.router.navigate(['/day']);
-    } catch {
-      this.error.set("Couldn't sign in. Please try again.");
+    } catch (e) {
+      const code = (e as { code?: string }).code ?? '';
+      if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment'].includes(code)) {
+        await signInWithRedirect(this.auth, provider).catch((err) => this.fail(err));
+        return;
+      }
+      if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') this.fail(e);
     } finally {
       this.busy.set(false);
     }
+  }
+
+  private fail(e: unknown) {
+    const code = (e as { code?: string }).code;
+    console.error('Sign-in failed', e);
+    this.error.set(`Couldn't sign in${code ? ` (${code})` : ''}. Please try again.`);
   }
 }
