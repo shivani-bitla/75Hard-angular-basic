@@ -1,11 +1,21 @@
 # Plan & Done
 
-Angular + Firebase daily journal, inspired by 75 Hard. The journal opens as two facing pages, each with its own calendar:
+Angular + Firebase day planner, inspired by 75 Hard. Each day is an hourly grid split into two columns:
 
-- **Plan** (left): a to-do list and notes for any day, e.g. tomorrow or next week.
-- **Done** (right): tick off what you planned, tick your daily habits, add things you did that weren't planned, and write a reflection.
+- **Plan**: tasks with a start time (or "any time"). Tasks can be one-off or repeat (daily, weekdays, weekly, monthly), have a deadline, a checklist of items and a monthly goal.
+- **Done**: what you actually did, with start and stop times. Entries come from the focus timer or are logged afterwards, with an optional feeling, difficulty and kind (chore / occasional).
 
-The Done calendar colors each day by daily habits (green: all, yellow: 3 or more, red: 2 or fewer). Friends can follow each other's daily habits; journal pages are private.
+Other views:
+
+- **Week**: important events and deadlines for the next 3 weeks, and a summary of each day.
+- **Month**: monthly goals (optionally counted from linked tasks) and a calendar.
+- **Year**: a vision statement, a vision board of SVG tiles (photos are marked as a future paid "PLUS" feature) and yearly goals fed by month goals.
+- **Focus timer**: Pomodoro (15–50 min) or stopwatch. It only starts on a planned task or a named "Other" task; Stop saves a Done entry and asks whether the task is finished.
+- **Catch-up**: after 2+ days with nothing logged, "Welcome back" offers to fill them in day by day (no times needed, saved as "logged later") or as one stretch of time away.
+- **Time away**: dates, reason, notes, rough counts for repeating tasks, and deadlines that fall inside. Repeating tasks pause, so those days don't count as missed. It can be set ahead of a trip.
+- **Friends**: unchanged. Daily habits from the old version become daily repeating tasks, and ticking them still updates the profile that friends see.
+
+Phones get bottom tabs; screens 900px and wider get a left rail.
 
 ## Stack
 
@@ -17,64 +27,71 @@ The Done calendar colors each day by daily habits (green: all, yellow: 3 or more
 
 ```
 src/app/
+  app.ts                shell: tabs / rail, running-timer bar, save-error toast, Welcome back sheet
   components/
+    account-menu.ts     header menu: Friends, Plan time away, Sign out
+    feeling.ts          feeling faces and difficulty pickers
+    focus-on-init.ts    moves focus into dialogs and new forms
+    goal-sheet.ts       add / edit a month or year goal
+    icon.ts             stroke icons
     month-calendar.ts   accessible month calendar (arrow-key navigation, per-day marks)
-    page-styles.ts      styles shared by the Plan and Done pages
+    timeline.ts         places blocks on the hour grid, side by side when they overlap
   pages/
     landing.ts          sign-in
-    onboarding.ts       first run: pick daily habits
-    journal.ts          /journal: the two-page spread, habit editor, save status
-    plan-page.ts        left page: plan checklist + notes
-    done-page.ts        right page: planned items, habits, extras, reflection
-    task-edit.ts        edit daily habits
+    day.ts              /day/:date  Plan | Done hour grid
+    task-form.ts        /task/new, /task/:id/edit, /entry/:id  (Plan / Done form)
+    task-detail.ts      /task/:id   items, time tracked, notes, status
+    focus.ts            /focus      timer
+    week.ts, month.ts, year.ts
+    catch-up.ts         /catch-up/:date?to=
+    away.ts             /away/new, /away/:id
     friends.ts          search users, requests, friends' habit streaks
   services/
-    journal.service.ts  journal entries (signal cache + Firestore writes)
-    task.service.ts     profile, habits, habit logs, friends
-    date-utils.ts       local YYYY-MM-DD helpers
-    auth.guard.ts       blocks /journal and /friends when signed out
+    planner.models.ts   data types
+    planner.service.ts  all planner data: signal cache, optimistic Firestore writes
+    timer.service.ts    the one running timer (saved so a reload picks it up)
+    task.service.ts     profile, habit logs, friends
+    date-utils.ts       local YYYY-MM-DD / HH:mm helpers
+    auth.guard.ts       blocks app pages when signed out
 ```
 
 ## Data model
 
-Profile at `users/{uid}` (readable by any signed-in user, for friend search and habit streaks):
+Profile at `users/{uid}` (readable by any signed-in user, for friend search and habit streaks): `username`, `displayName`, `startDate`, `tasksConfig` (old daily habits), `logs[date][habitId]`.
 
-```ts
-interface UserData {
-  startDate: string;                              // YYYY-MM-DD; habit days before this aren't marked missed
-  tasksConfig: { id: string; name: string }[];    // daily habits
-  logs: Record<string, Record<string, boolean>>;  // logs[date][habitId]
-  username?: string;
-  displayName?: string;
-  onboarded?: boolean;
-}
+Planner data, owner only, under `users/{uid}/`:
+
+| Path | What |
+| --- | --- |
+| `tasks/{id}` | Plan task: title, description, date (null = Someday), time, repeat, until, deadline, items, goalId |
+| `days/{YYYY-MM-DD}` | That day's status per task (did / part / no), ticked items, day feeling |
+| `entries/{YYYY-MM-DD}~{id}` | Done entry. The date prefix lets a month load with one range query |
+| `goals/{id}` | Month or year goal, optional target days and parent yearly goal |
+| `events/{id}` | Important events for the Week view |
+| `away/{id}` | Time away |
+| `vision/{YYYY}` | Vision statement and tiles |
+| `meta/timer`, `meta/state` | Running timer; last day the app was opened (for catch-up) |
+
+All dates are local `YYYY-MM-DD` strings and times local `HH:mm` strings.
+
+## Firestore rules
+
+`firestore.rules` allows the owner to read and write the collections above. Deploy them before using this version, or saves will fail:
+
+```
+firebase deploy --only firestore:rules
 ```
 
-Journal page at `users/{uid}/journal/{YYYY-MM-DD}` (owner only):
+## Not built yet
 
-```ts
-interface JournalEntry {
-  plan: { id: string; text: string; done: boolean }[];
-  planNotes: string;
-  extras: { id: string; text: string }[];   // done but not planned
-  reflection: string;
-  updatedAt: string;
-}
+- Phone notifications for deadline reminders (needs a service worker and push setup). The "Remind me" choice is saved, and deadlines show on the Day and Week views.
+- A watchOS app. It needs a native SwiftUI project built in Xcode on a Mac with an Apple Developer account.
+- Photo tiles on the vision board (planned as a paid feature).
+
+## Running
+
 ```
-
-New users get 6 default habits and `onboarded: false`, which opens the onboarding step.
-
-## Run
-
-```bash
 npm install
-npm start          # http://localhost:4200
+npm start        # http://localhost:4200
+npm run build
 ```
-
-Firebase config is in `src/app/environments/environment.ts`.
-
-## Known issues
-
-- Rules in `firestore.rules` must be deployed: `firebase deploy --only firestore:rules`. Until they are, journal pages can't be loaded or saved. Signed-in users can read all profiles (needed for friend search), so private data belongs under `journal/`, not on the profile.
-- `project_explanation.md` and `code_snippets.ts` describe an older version (DailyLog, ProgressChart, HttpClient backend). Out of date (they predate the journal too).
-- No unit tests.

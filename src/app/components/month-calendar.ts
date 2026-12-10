@@ -32,11 +32,15 @@ const WEEKDAYS = [
   standalone: true,
   imports: [CommonModule],
   template: `
-    <div class="cal-head">
-      <button type="button" class="nav-btn" (click)="shiftMonth(-1)" [attr.aria-label]="'Previous month, ' + label()">‹</button>
-      <span class="cal-title" [id]="idPrefix() + '-title'" aria-live="polite">{{ monthLabel() }}</span>
-      <button type="button" class="nav-btn" (click)="shiftMonth(1)" [attr.aria-label]="'Next month, ' + label()">›</button>
-    </div>
+    @if (hideHead()) {
+      <span class="visually-hidden" [id]="idPrefix() + '-title'">{{ monthLabel() }}</span>
+    } @else {
+      <div class="cal-head">
+        <button type="button" class="nav-btn" (click)="shiftMonth(-1)" [attr.aria-label]="'Previous month, ' + label()">‹</button>
+        <span class="cal-title" [id]="idPrefix() + '-title'" aria-live="polite">{{ monthLabel() }}</span>
+        <button type="button" class="nav-btn" (click)="shiftMonth(1)" [attr.aria-label]="'Next month, ' + label()">›</button>
+      </div>
+    }
 
     <table class="cal" [attr.aria-labelledby]="idPrefix() + '-title'" (keydown)="onKeydown($event)">
       <thead>
@@ -127,8 +131,12 @@ export class MonthCalendarComponent {
   /** Unique prefix for element ids. */
   idPrefix = input.required<string>();
   marks = input<(dateStr: string) => DayMark | null>(() => null);
+  /** Hide the month name and arrows when the page already has them. */
+  hideHead = input(false);
 
   select = output<string>();
+  /** A day was clicked or pressed with Enter/Space (arrow keys only select). */
+  activate = output<string>();
   monthChange = output<string>();
 
   readonly weekdays = WEEKDAYS;
@@ -171,6 +179,7 @@ export class MonthCalendarComponent {
 
   pick(dateStr: string) {
     this.select.emit(dateStr);
+    this.activate.emit(dateStr);
   }
 
   // Arrow keys move a day/week, Home/End jump to the week's start/end, PageUp/PageDown a month.
