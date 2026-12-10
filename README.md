@@ -1,6 +1,6 @@
-# Plan & Done
+# AllayDay
 
-Angular + Firebase day planner, inspired by 75 Hard. Each day is an hourly grid split into two columns:
+Angular + Firebase day planner (it started as a 75 Hard tracker). Each day is an hourly grid split into two columns:
 
 - **Plan**: tasks with a start time (or "any time"). Tasks can be one-off or repeat (daily, weekdays, weekly, monthly), have a deadline, a checklist of items and a monthly goal.
 - **Done**: what you actually did, with start and stop times. Entries come from the focus timer or are logged afterwards, with an optional feeling, difficulty and kind (chore / occasional).

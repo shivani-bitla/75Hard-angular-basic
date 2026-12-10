@@ -2,6 +2,6 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "angular",
   "buildCommand": "ng build",
-  "outputDirectory": "dist/seventy-five-hard/browser",
+  "outputDirectory": "dist/allayday/browser",
   "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
 }

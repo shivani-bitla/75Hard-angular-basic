@@ -27,7 +27,7 @@ const FULL_SCREEN = /^\/(task\/new|task\/[^/]+\/edit|entry\/|catch-up|away|$)/;
     <a class="skip visually-hidden-focusable" href="#main">Skip to content</a>
     @if (chrome()) {
       <nav class="tabs" aria-label="Views">
-        <span class="brand">Plan &amp; Done</span>
+        <span class="brand">AllayDay</span>
         @for (t of tabs; track t.path) {
           <a [routerLink]="t.path" routerLinkActive="on" ariaCurrentWhenActive="page">
             <span class="pill"><app-icon [name]="t.icon" /></span>{{ t.label }}

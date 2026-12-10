@@ -16,7 +16,7 @@ import { take } from 'rxjs';
           <path d="m44 37 6 6 11-13" fill="none" stroke="#047857" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
           <path d="M15 27h12M15 36h12M15 45h8" stroke="#fff" stroke-width="4" stroke-linecap="round" />
         </svg>
-        <h1>Plan &amp; Done</h1>
+        <h1>AllayDay</h1>
         <p>Plan your day hour by hour on one side. Log what you actually did on the other. Monthly goals, a yearly vision, and a focus timer when you need it.</p>
         <button type="button" class="btn primary" (click)="login()" [disabled]="busy()">
           {{ busy() ? 'Signing in…' : 'Sign in with Google' }}
