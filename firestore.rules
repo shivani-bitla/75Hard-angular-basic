@@ -17,6 +17,13 @@ service cloud.firestore {
         allow read, delete: if isUser(uid);
       }
 
+      // Planner data is private: only the owner can read or write it.
+      // tasks, days, entries, goals, events, away, vision, meta (timer + state).
+      match /{col}/{docId} {
+        allow read, write: if isUser(uid)
+          && col in ['tasks', 'days', 'entries', 'goals', 'events', 'away', 'vision', 'meta', 'journal'];
+      }
+
       // Owner manages their list; the other party can add themselves (mutual add on accept).
       match /friends/{friendUid} {
         allow read: if signedIn();

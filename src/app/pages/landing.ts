@@ -1,41 +1,91 @@
-import { Component, inject } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import { Component, inject, signal } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { Router } from '@angular/router';
-import { Auth, signInWithPopup, GoogleAuthProvider } from '@angular/fire/auth';
-import { TaskService } from '../services/task.service';
+import { Auth, GoogleAuthProvider, signInWithPopup, user } from '@angular/fire/auth';
+import { take } from 'rxjs';
+import { IconComponent } from '../components/icon';
+import { PhoneShotComponent } from '../components/phone-shot';
+import { Spotlight, SpotlightComponent } from '../components/spotlight';
+
+/** The big feature blocks: text on one side, a real screenshot of the app on the other. */
+const SPOTLIGHTS: Spotlight[] = [
+  {
+    tag: 'Focus timer',
+    title: 'Start a timer, and the log writes itself.',
+    text: 'Pick a task and run a 25-minute countdown or a stopwatch. When you stop, the time lands in Done with when you started and stopped. Nothing else is ticked off for you.',
+    img: 'focus',
+    alt: 'The focus timer counting down 14:28 of a 25-minute session for "Write the proposal", with Pause and Stop & save buttons.',
+  },
+  {
+    tag: 'Month',
+    title: 'A few goals a month, counted for you.',
+    text: 'Link a goal to a repeating task, and each time you do the task the goal moves. The calendar shows which days you got things done.',
+    img: 'month',
+    alt: 'The Month view: the goals "Send the proposal" and "Walk 20 days" at 4 of 20, above a December calendar with done days in green.',
+  },
+  {
+    tag: 'Year',
+    title: 'A year you can picture.',
+    text: 'Write one line about what this year is for, pin the big things to a vision board, and let month goals add up to the yearly ones.',
+    img: 'year',
+    alt: 'The Year view: a vision statement, vision board tiles such as Run a 10K, 24 books and See Japan, and two yearly goals.',
+  },
+  {
+    tag: 'Coming back',
+    title: 'Missed a few days? Pick up where you are.',
+    text: 'After a trip or a rough week, AllayDay asks how to fill the gap: tick off what you did day by day, call it time away, or leave it blank. No broken streak is waiting for you.',
+    img: 'welcome',
+    alt: 'The Welcome back sheet: nothing was logged from December 5 to 9, with the choices Day by day, As one stretch of time away, and Leave it blank.',
+  },
+];
+
+const EXTRAS = [
+  { icon: 'week', title: 'The week ahead', text: 'Events and deadlines for the coming days, in one list sorted by date.' },
+  { icon: 'repeat', title: 'Repeats that fit', text: 'Daily, on weekdays, weekly or monthly, with an end date when you need one.' },
+  { icon: 'list', title: 'Checklists', text: 'Break a task into steps and tick them off as you go.' },
+  { icon: 'sun', title: 'How it felt', text: 'Note how a task felt and how hard it was, so the hard days make sense later.' },
+  { icon: 'plane', title: 'Time away', text: 'Plan a trip or a break ahead. Repeating tasks pause until you are back.' },
+  { icon: 'people', title: 'Friends', text: 'Share your daily habits with friends and keep each other going.' },
+];
+
+const STEPS = [
+  { title: 'Plan', text: 'The night before or with your coffee, put a few things on the day. Leave the rest for any time.' },
+  { title: 'Do', text: "Tick tasks off, run the timer, and log what came up that you didn't plan." },
+  { title: 'Look back', text: 'Week, Month and Year show where the time went and how your goals are moving.' },
+];
 
 @Component({
   selector: 'app-landing',
   standalone: true,
-  imports: [CommonModule],
-  template: `
-    <div class="landing-container">
-      <div class="hero-card">
-        <h1>75 Hard Accountability Hub</h1>
-        <p>Transform your habits, build unbreakable mental toughness, and track your journey with friends.</p>
-        <button class="google-btn" (click)="login()">Sign in with Google to Start</button>
-      </div>
-    </div>
-  `,
-  styles: [`
-    .landing-container { display: flex; justify-content: center; align-items: center; height: 75vh; font-family: sans-serif; }
-    .hero-card { text-align: center; padding: 40px; background: #1e293b; border-radius: 12px; box-shadow: 0 10px 25px rgba(0,0,0,0.3); }
-    h1 { font-size: 2.5rem; margin-bottom: 15px; color: #38bdf8; }
-    p { color: #94a3b8; margin-bottom: 30px; line-height: 1.6; }
-    .google-btn { background: #ffffff; color: #0f172a; border: none; padding: 12px 24px; font-weight: bold; border-radius: 6px; cursor: pointer; transition: background 0.2s; }
-    .google-btn:hover { background: #e2e8f0; }
-  `]
+  imports: [NgTemplateOutlet, IconComponent, PhoneShotComponent, SpotlightComponent],
+  templateUrl: './landing.html',
+  styleUrl: './landing.css',
 })
 export class LandingComponent {
   private auth = inject(Auth);
   private router = inject(Router);
-  private taskService = inject(TaskService);
+  readonly busy = signal(false);
+  readonly error = signal('');
+  readonly spotlights = SPOTLIGHTS;
+  readonly extras = EXTRAS;
+  readonly steps = STEPS;
+  readonly year = new Date().getFullYear();
+
+  constructor() {
+    // Signed-in people came for their planner, not the pitch.
+    user(this.auth).pipe(take(1)).subscribe((u) => { if (u) this.router.navigate(['/day']); });
+  }
 
   async login() {
-    const provider = new GoogleAuthProvider();
-    const result = await signInWithPopup(this.auth, provider);
-    if (result.user) {
-      this.router.navigate(['/dashboard']);
+    this.busy.set(true);
+    this.error.set('');
+    try {
+      const result = await signInWithPopup(this.auth, new GoogleAuthProvider());
+      if (result.user) this.router.navigate(['/day']);
+    } catch {
+      this.error.set("Couldn't sign in. Please try again.");
+    } finally {
+      this.busy.set(false);
     }
   }
 }
