@@ -5,6 +5,27 @@ import { TaskService, UserData, TaskConfig } from '../services/task.service';
 import { TaskEditComponent } from './task-edit';
 import { OnboardingComponent } from './onboarding';
 
+interface ChallengeDay {
+  dayNum: number;
+  dateStr: string;
+  completedCount: number;
+  totalTasks: number;
+  statusClass: 'future' | 'today' | 'success-green' | 'warning-yellow' | 'missed-red';
+}
+
+interface CalendarCell {
+  dateStr: string;
+  dayOfMonth: number;
+  day?: ChallengeDay;
+  ariaLabel: string;
+}
+
+interface CalendarMonth {
+  key: string;
+  label: string;
+  weeks: (CalendarCell | null)[][];
+}
+
 @Component({
   selector: 'app-challenge-dashboard',
   standalone: true,
@@ -68,23 +89,57 @@ import { OnboardingComponent } from './onboarding';
           }
         </div>
 
-        <!-- 75-Day Progress Grid View -->
-        <section class="card grid-section">
-          <h2>75-Day Journey Grid</h2>
-          <div class="legend">
-            <span class="legend-item"><span class="dot green"></span> All Done (Green)</span>
-            <span class="legend-item"><span class="dot yellow"></span> Partial >2 Done (Yellow)</span>
-            <span class="legend-item"><span class="dot red"></span> Missed/Incomplete (Red)</span>
-            <span class="legend-item"><span class="dot today"></span> Today</span>
-          </div>
-          
-          <div class="days-grid">
-            @for (day of seventyFiveDays(); track day.dateStr) {
-              <div class="day-box" [ngClass]="day.statusClass">
-                <span class="day-num">Day {{ day.dayNum }}</span>
-                <small class="day-date">{{ day.dateStr }}</small>
-                <div class="day-count">{{ day.completedCount }}/{{ day.totalTasks }}</div>
-              </div>
+        <!-- 75-Day Progress Calendar View -->
+        <section class="card grid-section" aria-labelledby="journeyHeading">
+          <h2 id="journeyHeading">75-Day Journey Calendar</h2>
+          <ul class="legend" aria-label="Calendar color key">
+            <li class="legend-item"><span class="dot green" aria-hidden="true"></span> All tasks done</li>
+            <li class="legend-item"><span class="dot yellow" aria-hidden="true"></span> Partial (3 or more done)</li>
+            <li class="legend-item"><span class="dot red" aria-hidden="true"></span> Missed (2 or fewer done)</li>
+            <li class="legend-item"><span class="dot today" aria-hidden="true"></span> Today</li>
+          </ul>
+
+          <div class="calendar">
+            @for (month of calendarMonths(); track month.key) {
+              <table class="month">
+                <caption>{{ month.label }}</caption>
+                <thead>
+                  <tr>
+                    @for (wd of weekdays; track wd.long) {
+                      <th scope="col">
+                        <span aria-hidden="true">{{ wd.short }}</span>
+                        <span class="visually-hidden">{{ wd.long }}</span>
+                      </th>
+                    }
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (week of month.weeks; track $index) {
+                    <tr>
+                      @for (cell of week; track $index) {
+                        @if (cell) {
+                          <td
+                            class="day-cell"
+                            [ngClass]="cell.day?.statusClass ?? 'outside'"
+                            [attr.aria-current]="cell.day?.statusClass === 'today' ? 'date' : null"
+                          >
+                            <span class="cal-date" aria-hidden="true">{{ cell.dayOfMonth }}</span>
+                            @if (cell.day) {
+                              <span class="day-num" aria-hidden="true">Day {{ cell.day.dayNum }}</span>
+                              @if (cell.day.statusClass !== 'future') {
+                                <span class="day-count" aria-hidden="true">{{ cell.day.completedCount }}/{{ cell.day.totalTasks }}</span>
+                              }
+                            }
+                            <span class="visually-hidden">{{ cell.ariaLabel }}</span>
+                          </td>
+                        } @else {
+                          <td class="pad" aria-hidden="true"></td>
+                        }
+                      }
+                    </tr>
+                  }
+                </tbody>
+              </table>
             }
           </div>
         </section>
@@ -115,8 +170,13 @@ import { OnboardingComponent } from './onboarding';
     .toggle-edit-btn:hover { background: #e2e8f0; }
     .loading-state { text-align: center; padding: 50px; color: #64748b; font-weight: 500; }
     
-    /* Legend & Grid Styles */
-    .legend { display: flex; gap: 15px; font-size: 0.85rem; margin-bottom: 15px; flex-wrap: wrap; align-items: center; color: #64748b; }
+    .visually-hidden {
+      position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px;
+      overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+    }
+
+    /* Legend & Calendar Styles */
+    .legend { display: flex; gap: 15px; font-size: 0.85rem; margin: 0 0 15px; padding: 0; list-style: none; flex-wrap: wrap; align-items: center; color: #64748b; }
     .legend-item { display: flex; align-items: center; gap: 5px; }
     .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
     .dot.green { background: #22c55e; }
@@ -124,22 +184,39 @@ import { OnboardingComponent } from './onboarding';
     .dot.red { background: #ef4444; }
     .dot.today { background: #0ea5e9; }
 
-    .days-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(95px, 1fr)); gap: 10px; }
-    .day-box { padding: 12px 8px; border: 1px solid #e2e8f0; text-align: center; border-radius: 8px; background: #f8fafc; font-size: 0.85rem; }
-    .day-num { display: block; font-weight: bold; color: #334155; }
-    .day-date { color: #64748b; font-size: 0.75rem; }
-    .day-count { margin-top: 4px; font-size: 0.75rem; font-weight: 600; }
-    
-    .day-box.success-green { background: #dcfce7; border-color: #86efac; color: #166534; }
-    .day-box.success-green .day-num, .day-box.success-green .day-date, .day-box.success-green .day-count { color: #166534; }
-    
-    .day-box.warning-yellow { background: #fef9c3; border-color: #fde047; color: #854d0e; }
-    .day-box.warning-yellow .day-num, .day-box.warning-yellow .day-date, .day-box.warning-yellow .day-count { color: #854d0e; }
-    
-    .day-box.missed-red { background: #fee2e2; border-color: #fca5a5; color: #991b1b; }
-    .day-box.missed-red .day-num, .day-box.missed-red .day-date, .day-box.missed-red .day-count { color: #991b1b; }
-    
-    .day-box.today { border: 2px solid #0284c7; background: #f0f9ff; font-weight: bold; }
+    .calendar { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 24px; }
+    .month { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 4px; }
+    .month caption { text-align: left; font-weight: 600; font-size: 1rem; color: #334155; padding: 0 4px 6px; }
+    .month th { font-size: 0.75rem; font-weight: 600; color: #64748b; padding-bottom: 2px; }
+
+    .day-cell {
+      position: relative; height: 62px; padding: 4px; vertical-align: top; text-align: center;
+      border: 1px solid #e2e8f0; border-radius: 6px; background: #f8fafc; font-size: 0.75rem; color: #334155;
+    }
+    .cal-date { display: block; font-weight: 600; font-size: 0.85rem; }
+    .day-num { display: block; font-size: 0.65rem; color: #64748b; white-space: nowrap; overflow: hidden; }
+    .day-count { display: block; margin-top: 2px; font-weight: 600; }
+    .day-cell.outside { background: transparent; border-color: transparent; color: #94a3b8; }
+    .day-cell.outside .cal-date { font-weight: 400; }
+    .pad { border: 0; }
+
+    .day-cell.success-green { background: #dcfce7; border-color: #86efac; }
+    .day-cell.success-green, .day-cell.success-green .day-num { color: #166534; }
+
+    .day-cell.warning-yellow { background: #fef9c3; border-color: #fde047; }
+    .day-cell.warning-yellow, .day-cell.warning-yellow .day-num { color: #854d0e; }
+
+    .day-cell.missed-red { background: #fee2e2; border-color: #fca5a5; }
+    .day-cell.missed-red, .day-cell.missed-red .day-num { color: #991b1b; }
+
+    .day-cell.today { border: 2px solid #0284c7; background: #f0f9ff; color: #075985; }
+
+    @media (max-width: 480px) {
+      .card.grid-section { padding: 12px; }
+      .month { border-spacing: 2px; }
+      .day-cell { height: 52px; padding: 3px 1px; }
+      .day-num { display: none; }
+    }
   `]
 })
 export class ChallengeDashboardComponent implements OnInit {
@@ -226,12 +303,85 @@ export class ChallengeDashboardComponent implements OnInit {
     this.userData.update(current => current ? { ...current, startDate: newDate } : null);
   }
 
-  seventyFiveDays = computed(() => {
+  readonly weekdays = [
+    { short: 'Sun', long: 'Sunday' },
+    { short: 'Mon', long: 'Monday' },
+    { short: 'Tue', long: 'Tuesday' },
+    { short: 'Wed', long: 'Wednesday' },
+    { short: 'Thu', long: 'Thursday' },
+    { short: 'Fri', long: 'Friday' },
+    { short: 'Sat', long: 'Saturday' },
+  ];
+
+  // 'YYYY-MM-DD' -> local midnight. new Date('YYYY-MM-DD') parses as UTC,
+  // which lands on the previous day for anyone west of UTC.
+  private parseLocalDate(dateStr: string): Date {
+    const [y, m, d] = dateStr.split('-').map(Number);
+    return new Date(y, m - 1, d);
+  }
+
+  private describeDay(day: ChallengeDay): string {
+    const progress = `${day.completedCount} of ${day.totalTasks} tasks done`;
+    switch (day.statusClass) {
+      case 'today': return `Today, day ${day.dayNum} of 75: ${progress} so far`;
+      case 'success-green': return `Day ${day.dayNum} of 75: all ${day.totalTasks} tasks done`;
+      case 'warning-yellow': return `Day ${day.dayNum} of 75: partial, ${progress}`;
+      case 'missed-red': return `Day ${day.dayNum} of 75: missed, ${progress}`;
+      default: return `Day ${day.dayNum} of 75: upcoming`;
+    }
+  }
+
+  calendarMonths = computed<CalendarMonth[]>(() => {
+    const days = this.seventyFiveDays();
+    if (days.length === 0) return [];
+
+    const byDate = new Map(days.map(d => [d.dateStr, d]));
+    const first = this.parseLocalDate(days[0].dateStr);
+    const last = this.parseLocalDate(days[days.length - 1].dateStr);
+    const months: CalendarMonth[] = [];
+
+    for (
+      let cursor = new Date(first.getFullYear(), first.getMonth(), 1);
+      cursor <= last;
+      cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1)
+    ) {
+      const year = cursor.getFullYear();
+      const month = cursor.getMonth();
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+      const cells: (CalendarCell | null)[] = Array(cursor.getDay()).fill(null);
+      for (let dom = 1; dom <= daysInMonth; dom++) {
+        const date = new Date(year, month, dom);
+        const dateStr = date.toLocaleDateString('en-CA');
+        const day = byDate.get(dateStr);
+        const spoken = date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+        cells.push({
+          dateStr,
+          dayOfMonth: dom,
+          day,
+          ariaLabel: day ? `${spoken}. ${this.describeDay(day)}` : `${spoken}, outside the challenge`,
+        });
+      }
+      while (cells.length % 7 !== 0) cells.push(null);
+
+      const weeks: (CalendarCell | null)[][] = [];
+      for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
+
+      months.push({
+        key: `${year}-${month}`,
+        label: cursor.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
+        weeks,
+      });
+    }
+    return months;
+  });
+
+  seventyFiveDays = computed<ChallengeDay[]>(() => {
     const data = this.userData();
     if (!data || !data.startDate) return [];
 
-    const days = [];
-    const startDateObj = new Date(data.startDate);
+    const days: ChallengeDay[] = [];
+    const startDateObj = this.parseLocalDate(data.startDate);
     const totalTasks = data.tasksConfig?.length || 6;
     const logs = data.logs || {};
 
@@ -243,7 +393,7 @@ export class ChallengeDashboardComponent implements OnInit {
       const dayLogs = logs[dateStr] || {};
       const completedCount = Object.values(dayLogs).filter(Boolean).length;
       
-      let statusClass = 'future';
+      let statusClass: ChallengeDay['statusClass'] = 'future';
       if (dateStr === this.todayStr) {
         statusClass = 'today';
       } else if (dateStr < this.todayStr) {
