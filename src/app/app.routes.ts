@@ -7,10 +7,12 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/landing').then(m => m.LandingComponent) 
   },
   { 
-    path: 'dashboard', 
-    loadComponent: () => import('./pages/challenge-dashboard').then(m => m.ChallengeDashboardComponent),
+    path: 'journal', 
+    loadComponent: () => import('./pages/journal').then(m => m.JournalComponent),
     canActivate: [authGuard]   
   },
+  // Old link from the 75-day dashboard.
+  { path: 'dashboard', redirectTo: 'journal' },
   { 
     path: 'friends', 
     loadComponent: () => import('./pages/friends').then(m => m.FriendsComponent),

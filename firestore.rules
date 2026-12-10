@@ -17,6 +17,11 @@ service cloud.firestore {
         allow read, delete: if isUser(uid);
       }
 
+      // Journal pages are private: only the owner can read or write them.
+      match /journal/{date} {
+        allow read, write: if isUser(uid);
+      }
+
       // Owner manages their list; the other party can add themselves (mutual add on accept).
       match /friends/{friendUid} {
         allow read: if signedIn();

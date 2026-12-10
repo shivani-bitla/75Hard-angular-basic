@@ -9,36 +9,26 @@ import { TaskConfig } from '../services/task.service';
   imports: [CommonModule, FormsModule],
   template: `
     <div class="modal-overlay">
-      <div class="modal-card">
-        <h2>Welcome to 75 Hard Social!</h2>
-        <p class="subtitle">Set up your challenge parameters before beginning your 75-day transformation.</p>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
+        <h2 id="onboarding-title">Welcome to your journal</h2>
+        <p class="subtitle">Plan each day on one page and log what you got done on the other. First, pick the habits you want to check off every day. You can change them later.</p>
 
-        <!-- Start Date Selection -->
         <div class="form-group">
-          <label><strong>Challenge Start Date</strong></label>
-          <input type="date" [(ngModel)]="startDate" class="date-input" />
-          <small class="hint">You can start today or backdate if you've already begun.</small>
-        </div>
-
-        <!-- Task Customization Preview -->
-        <div class="form-group">
-          <label><strong>Your 6 Daily Core Tasks</strong></label>
-          <small class="hint">Customize them to fit your personal regimen:</small>
-          
-          <div class="task-inputs">
+          <span class="group-label" id="habits-label"><strong>Your daily habits</strong></span>
+          <div class="task-inputs" role="group" aria-labelledby="habits-label">
             @for (task of tasks; track task.id; let i = $index) {
               <div class="task-edit-row">
-                <span class="task-num">#{{ i + 1 }}</span>
-                <input type="text" [(ngModel)]="task.name" placeholder="Task description..." />
-                <button class="remove-btn" (click)="removeTask(i)" [disabled]="tasks.length <= 1">✕</button>
+                <span class="task-num" aria-hidden="true">#{{ i + 1 }}</span>
+                <input type="text" [(ngModel)]="task.name" placeholder="Habit…" [attr.aria-label]="'Habit ' + (i + 1)" />
+                <button class="remove-btn" (click)="removeTask(i)" [disabled]="tasks.length <= 1" [attr.aria-label]="'Remove habit ' + (i + 1)">✕</button>
               </div>
             }
           </div>
-          
-          <button class="add-task-btn" (click)="addTask()">+ Add Custom Habit</button>
+
+          <button class="add-task-btn" (click)="addTask()">+ Add habit</button>
         </div>
 
-        <button class="launch-btn" (click)="finishOnboarding()">Start My 75 Hard Journey 🔥</button>
+        <button class="launch-btn" (click)="finishOnboarding()">Start journaling</button>
       </div>
     </div>
   `,
@@ -48,9 +38,8 @@ import { TaskConfig } from '../services/task.service';
     h2 { margin-top: 0; color: #0f172a; font-size: 1.75rem; }
     .subtitle { color: #64748b; margin-bottom: 24px; font-size: 0.95rem; }
     .form-group { margin-bottom: 20px; }
-    .form-group label { display: block; margin-bottom: 6px; color: #334155; }
+    .group-label { display: block; margin-bottom: 6px; color: #334155; }
     .hint { display: block; color: #64748b; font-size: 0.8rem; margin-top: 4px; }
-    .date-input { width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 1rem; }
     .task-inputs { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
     .task-edit-row { display: flex; align-items: center; gap: 8px; }
     .task-num { font-size: 0.85rem; font-weight: bold; color: #64748b; width: 25px; }
@@ -64,12 +53,12 @@ import { TaskConfig } from '../services/task.service';
   `]
 })
 export class OnboardingComponent {
-  @Input() initialStartDate: string = new Date().toLocaleDateString('en-CA');
-  @Input() initialTasks: TaskConfig[] = [];
-  @Output() onboardingCompleted = new EventEmitter<{ startDate: string; tasksConfig: TaskConfig[] }>();
+  @Input() set initialTasks(tasks: TaskConfig[]) {
+    this.tasks = tasks.map(t => ({ ...t })); // copy so edits don't touch the parent until saved
+  }
+  @Output() onboardingCompleted = new EventEmitter<{ tasksConfig: TaskConfig[] }>();
 
-  startDate = this.initialStartDate;
-  tasks: TaskConfig[] = JSON.parse(JSON.stringify(this.initialTasks)); // Deep copy
+  tasks: TaskConfig[] = [];
 
   addTask() {
     this.tasks.push({ id: `task-${Date.now()}`, name: '' });
@@ -85,12 +74,9 @@ export class OnboardingComponent {
     // Filter out any empty task names
     const cleanedTasks = this.tasks.filter(t => t.name.trim() !== '');
     if (cleanedTasks.length === 0) {
-      alert('Please keep at least one active task for your challenge.');
+      alert('Please keep at least one habit.');
       return;
     }
-    this.onboardingCompleted.emit({
-      startDate: this.startDate,
-      tasksConfig: cleanedTasks
-    });
+    this.onboardingCompleted.emit({ tasksConfig: cleanedTasks });
   }
 }

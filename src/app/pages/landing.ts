@@ -11,9 +11,9 @@ import { TaskService } from '../services/task.service';
   template: `
     <div class="landing-container">
       <div class="hero-card">
-        <h1>75 Hard Accountability Hub</h1>
-        <p>Transform your habits, build unbreakable mental toughness, and track your journey with friends.</p>
-        <button class="google-btn" (click)="login()">Sign in with Google to Start</button>
+        <h1>Plan &amp; Done</h1>
+        <p>A daily journal inspired by 75 Hard: plan your day on one page, write down what you got done on the other, and keep your daily habits going with friends.</p>
+        <button class="google-btn" (click)="login()">Sign in with Google</button>
       </div>
     </div>
   `,
@@ -35,7 +35,7 @@ export class LandingComponent {
     const provider = new GoogleAuthProvider();
     const result = await signInWithPopup(this.auth, provider);
     if (result.user) {
-      this.router.navigate(['/dashboard']);
+      this.router.navigate(['/journal']);
     }
   }
 }

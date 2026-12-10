@@ -9,16 +9,16 @@ import { TaskConfig } from '../services/task.service';
   imports: [CommonModule, FormsModule],
   template: `
     <div class="task-editor">
-      <h3>Customize Challenge Tasks</h3>
+      <h3>Daily habits</h3>
       <div class="task-row" *ngFor="let task of tasks; let i = index">
-        <input [(ngModel)]="task.name" placeholder="Task name..." />
-        <button class="delete-btn" (click)="removeTask(i)">Remove</button>
+        <input [(ngModel)]="task.name" placeholder="Habit name..." [attr.aria-label]="'Habit ' + (i + 1)" />
+        <button class="delete-btn" (click)="removeTask(i)" [attr.aria-label]="'Remove ' + (task.name || 'habit ' + (i + 1))">Remove</button>
       </div>
       <div class="add-row">
-        <input [(ngModel)]="newTaskName" placeholder="New habit name..." />
+        <input [(ngModel)]="newTaskName" placeholder="New habit name..." aria-label="New habit name" />
         <button class="add-btn" (click)="addTask()">Add Habit</button>
       </div>
-      <button class="save-btn" (click)="saveChanges()">Save Tasks Configuration</button>
+      <button class="save-btn" (click)="saveChanges()">Save habits</button>
     </div>
   `,
   styles: [`

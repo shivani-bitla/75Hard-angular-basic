@@ -13,14 +13,14 @@ import { toSignal } from '@angular/core/rxjs-interop';
     <header class="fixed-header">
       <div class="header-content">
         <div class="title-area">
-          <h1>75 Hard Tracker</h1>
+          <h1>Plan &amp; Done</h1>
         </div>
         
         <!-- Navigation Menu Bar Under Title -->
-        <nav class="nav-bar">
-          <a routerLink="/dashboard" routerLinkActive="active" [routerLinkActiveOptions]="{exact: true}">Dashboard</a>
-          <span class="separator">•</span>
-          <a routerLink="/friends" routerLinkActive="active">Friends Accountability</a>
+        <nav class="nav-bar" aria-label="Main">
+          <a routerLink="/journal" routerLinkActive="active" ariaCurrentWhenActive="page">Journal</a>
+          <span class="separator" aria-hidden="true">•</span>
+          <a routerLink="/friends" routerLinkActive="active" ariaCurrentWhenActive="page">Friends</a>
         </nav>
       </div>
 
@@ -139,7 +139,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
     .main-content {
       padding-top: 95px;
       padding-bottom: 30px;
-      max-width: 1000px;
+      max-width: 1180px;
       margin: 0 auto;
       padding-left: 20px;
       padding-right: 20px;

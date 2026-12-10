@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { TaskService } from '../services/task.service';
 import { User } from '@angular/fire/auth';
+import { addDays, todayStr } from '../services/date-utils';
 
 @Component({
   selector: 'app-friends',
@@ -52,11 +53,11 @@ import { User } from '@angular/fire/auth';
         @for (friend of friends(); track friend.uid) {
           <div class="friend-card">
             <h4>{{ friend.displayName }}</h4>
-            <p>Start Date: {{ friend.data.startDate }}</p>
-            
-            <!-- Mini Progress View for Friend -->
-            <div class="friend-mini-grid">
-              @for (day of getFriendProgressDays(friend.data); track day.dateStr) {
+            <!-- Habits over the last 4 weeks (journal pages stay private) -->
+            @let days = getFriendProgressDays(friend.data);
+            <p class="mini-caption">Daily habits, last 4 weeks: {{ countAllDone(days) }} of {{ days.length }} days complete</p>
+            <div class="friend-mini-grid" aria-hidden="true">
+              @for (day of days; track day.dateStr) {
                 <div class="mini-box" [class.completed]="day.allDone" [title]="day.dateStr"></div>
               }
             </div>
@@ -74,6 +75,7 @@ import { User } from '@angular/fire/auth';
     .friend-mini-grid { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 8px; }
     .mini-box { width: 12px; height: 12px; background: #dee2e6; border-radius: 2px; }
     .mini-box.completed { background: #40c057; }
+    .mini-caption { margin: 4px 0 0; font-size: 0.85rem; color: #495057; }
   `]
 })
 export class FriendsComponent implements OnInit {
@@ -136,17 +138,15 @@ export class FriendsComponent implements OnInit {
     await this.loadFriendData(user.uid);
   }
 
-  // Helper to map out a friend's 75 days to render a visual mini grid
+  // A friend's last 28 days of daily habits, oldest first, for the mini grid.
   getFriendProgressDays(friendData: any) {
-    if (!friendData || !friendData.startDate) return [];
+    if (!friendData) return [];
     const days = [];
-    const startDateObj = new Date(friendData.startDate);
+    const today = todayStr();
     const totalTasks = friendData.tasksConfig?.length || 6;
 
-    for (let i = 0; i < 75; i++) {
-      const current = new Date(startDateObj);
-      current.setDate(startDateObj.getDate() + i);
-      const dateStr = current.toLocaleDateString('en-CA');
+    for (let i = 27; i >= 0; i--) {
+      const dateStr = addDays(today, -i);
 
       const dayLogs = friendData.logs?.[dateStr] || {};
       const completedCount = Object.values(dayLogs).filter(Boolean).length;
@@ -155,5 +155,9 @@ export class FriendsComponent implements OnInit {
       days.push({ dateStr, allDone });
     }
     return days;
+  }
+
+  countAllDone(days: { allDone: boolean }[]): number {
+    return days.filter(d => d.allDone).length;
   }
 }
