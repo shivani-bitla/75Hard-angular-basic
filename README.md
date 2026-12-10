@@ -35,9 +35,11 @@ src/app/
     goal-sheet.ts       add / edit a month or year goal
     icon.ts             stroke icons
     month-calendar.ts   accessible month calendar (arrow-key navigation, per-day marks)
+    phone-shot.ts       an app screenshot in a phone frame (landing page)
+    spotlight.ts        landing-page feature: words beside a screenshot
     timeline.ts         places blocks on the hour grid, side by side when they overlap
   pages/
-    landing.ts          sign-in
+    landing.ts/.html/.css  /  public landing page; every button signs in with Google
     day.ts              /day/:date  Plan | Done hour grid
     task-form.ts        /task/new, /task/:id/edit, /entry/:id  (Plan / Done form)
     task-detail.ts      /task/:id   items, time tracked, notes, status
@@ -54,6 +56,9 @@ src/app/
     date-utils.ts       local YYYY-MM-DD / HH:mm helpers
     auth.guard.ts       blocks app pages when signed out
 ```
+
+The landing page shows real screenshots from `public/landing/*.webp` (390 × 844 at 2×). Retake them
+when those screens change.
 
 ## Data model
 

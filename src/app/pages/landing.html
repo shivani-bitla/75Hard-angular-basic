@@ -1,0 +1,142 @@
+<ng-template #logo>
+  <svg width="32" height="32" viewBox="0 0 72 72" aria-hidden="true">
+    <rect x="6" y="10" width="60" height="54" rx="14" fill="#dbeafe" />
+    <rect x="6" y="10" width="30" height="54" rx="14" fill="#1d4ed8" />
+    <rect x="22" y="10" width="14" height="54" fill="#1d4ed8" />
+    <path d="m44 37 6 6 11-13" fill="none" stroke="#047857" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M15 27h12M15 36h12M15 45h8" stroke="#fff" stroke-width="4" stroke-linecap="round" />
+  </svg>
+  AllayDay
+</ng-template>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="logo" href="#top"><ng-container [ngTemplateOutlet]="logo" /></a>
+    <nav class="links" aria-label="Page">
+      <a href="#features">Features</a>
+      <a href="#how">How it works</a>
+    </nav>
+    <button type="button" class="btn" (click)="login()" [disabled]="busy()">Sign in</button>
+  </div>
+</header>
+
+<section class="hero" id="top" aria-labelledby="hero-title">
+  <div class="wrap">
+    <div>
+      <p class="eyebrow"><b>al·lay</b>&nbsp; <i>verb</i>&nbsp; to ease; to put worries to rest</p>
+      <h1 id="hero-title">Plan the day.<br /><span class="d">See what really happened.</span></h1>
+      <p class="lead">
+        AllayDay keeps your plan and what you actually did side by side, hour by hour. Set a few goals, run a focus
+        timer, and pick up where you are after the days life gets in the way.
+      </p>
+      <div class="ctas">
+        <button type="button" class="btn primary big" (click)="login()" [disabled]="busy()">
+          {{ busy() ? 'Signing in…' : 'Get started with Google' }}
+        </button>
+        <a class="more" href="#how">See how it works</a>
+      </div>
+      <p class="note">Works on your phone and your computer.</p>
+    </div>
+    <div class="phone">
+      <app-phone-shot name="day" [eager]="true"
+        alt="The Day view: a week strip, then planned tasks in a blue Plan column and finished ones in a green Done column, hour by hour, with a red line at the current time." />
+      <div class="float f1" aria-hidden="true"><app-icon name="check" [size]="16" [stroke]="3" />Gym · 7:05 – 7:55 AM</div>
+      <div class="float f2" aria-hidden="true"><app-icon name="clock" [size]="16" />Next: Lunch walk, 12:30</div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="features" aria-labelledby="pair-title">
+  <div class="wrap">
+    <div class="head center">
+      <h2 id="pair-title">Two columns. One honest day.</h2>
+      <p>
+        Most planners only show the plan. AllayDay keeps a second column for what actually happened, so you can see
+        the difference without being scolded for it.
+      </p>
+    </div>
+    <div class="pair">
+      <div class="col">
+        <h3>Plan</h3>
+        <p class="sub">What you mean to do</p>
+        <p>Put tasks on the hour, or leave them for any time today. Repeat them daily, on weekdays, weekly or monthly.</p>
+        <div class="blk" aria-hidden="true">Write the proposal <span>9:00 AM</span></div>
+      </div>
+      <div class="col d">
+        <h3>Done</h3>
+        <p class="sub">What you actually did</p>
+        <p>Tick off a plan, or log whatever came up, with when it started, when it stopped and how it felt.</p>
+        <div class="blk" aria-hidden="true">Write the proposal <span>9:10 – 9:35</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec tint" aria-label="What else AllayDay does">
+  <div class="wrap">
+    @for (s of spotlights; track s.img; let odd = $odd) {
+      <app-spotlight [spot]="s" [flip]="odd" />
+    }
+  </div>
+</section>
+
+<section class="sec" aria-labelledby="extras-title">
+  <div class="wrap">
+    <div class="head center">
+      <h2 id="extras-title">And the small things that help</h2>
+    </div>
+    <ul class="grid">
+      @for (e of extras; track e.title) {
+        <li class="item">
+          <span class="ic"><app-icon [name]="e.icon" [size]="22" /></span>
+          <h3>{{ e.title }}</h3>
+          <p>{{ e.text }}</p>
+        </li>
+      }
+    </ul>
+  </div>
+</section>
+
+<section class="sec tint" id="how" aria-labelledby="how-title">
+  <div class="wrap">
+    <div class="head center">
+      <h2 id="how-title">How a day goes</h2>
+      <p>Three steps, every day. Skip one and nothing breaks.</p>
+    </div>
+    <ol class="steps">
+      @for (s of steps; track s.title) {
+        <li>
+          <h3>{{ s.title }}</h3>
+          <p>{{ s.text }}</p>
+        </li>
+      }
+    </ol>
+  </div>
+</section>
+
+<section class="sec" aria-labelledby="final-title">
+  <div class="wrap">
+    <div class="final">
+      <h2 id="final-title">Make today a little lighter.</h2>
+      <p>Sign in with Google and your planner is ready.</p>
+      <button type="button" class="btn big" (click)="login()" [disabled]="busy()">
+        {{ busy() ? 'Signing in…' : 'Get started with Google' }}
+      </button>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span class="logo"><ng-container [ngTemplateOutlet]="logo" /></span>
+    <span>Plan the day. See what really happened.</span>
+    <span>© {{ year }} AllayDay</span>
+  </div>
+</footer>
+
+@if (error()) {
+  <div class="toast" role="alert">
+    {{ error() }}
+    <button type="button" (click)="error.set('')">Dismiss</button>
+  </div>
+}
