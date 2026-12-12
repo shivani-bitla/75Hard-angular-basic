@@ -8,6 +8,8 @@ import { FocusOnInitDirective } from './components/focus-on-init';
 import { PlannerService } from './services/planner.service';
 import { TimerService } from './services/timer.service';
 import { FriendsService } from './services/friends.service';
+import { DiagnosticsService } from './services/diagnostics.service';
+import { ReportComponent } from './components/report';
 import { fmtClock, fmtTime, hhmmFromDate, longDate, todayStr } from './services/date-utils';
 
 const TABS = [
@@ -23,7 +25,7 @@ const FULL_SCREEN = /^\/(task\/new|task\/[^/]+\/edit|entry\/|catch-up|away|$)/;
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, IconComponent, FocusOnInitDirective],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, IconComponent, FocusOnInitDirective, ReportComponent],
   template: `
     <a class="skip visually-hidden-focusable" href="#main">Skip to content</a>
     @if (chrome()) {
@@ -37,6 +39,9 @@ const FULL_SCREEN = /^\/(task\/new|task\/[^/]+\/edit|entry\/|catch-up|away|$)/;
         <a class="rail-only" routerLink="/friends" routerLinkActive="on" ariaCurrentWhenActive="page">
           <span class="pill"><app-icon name="people" /></span>Friends
         </a>
+        <button type="button" class="rail-only report-link" (click)="diag.reportOpen.set(true)">
+          <span class="pill"><app-icon name="report" /></span>Report a problem
+        </button>
       </nav>
     }
 
@@ -66,6 +71,12 @@ const FULL_SCREEN = /^\/(task\/new|task\/[^/]+\/edit|entry\/|catch-up|away|$)/;
         </button>
       </div>
     }
+
+    @if (showReportButton()) {
+      <button type="button" class="report-fab report-ui" [class.chrome]="chrome()" [class.lift]="chrome() && showBar()"
+        (click)="diag.reportOpen.set(true)" aria-label="Report a problem"><app-icon name="report" [size]="20" /></button>
+    }
+    <app-report [context]="reportContext()" />
 
     @if (planner.saveError(); as err) {
       <div class="toast" role="alert">
@@ -119,6 +130,14 @@ const FULL_SCREEN = /^\/(task\/new|task\/[^/]+\/edit|entry\/|catch-up|away|$)/;
     .pill { padding: 3px 16px; border-radius: 999px; display: grid; }
     .tabs a.on .pill { background: var(--plan-tint); }
     .brand, .rail-only { display: none !important; }
+    .report-fab {
+      position: fixed; left: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 18; width: 44px; height: 44px;
+      border-radius: 50%; border: 1px solid var(--line); background: rgba(255,255,255,.92); color: var(--muted);
+      display: grid; place-items: center; box-shadow: 0 3px 10px rgba(0,0,0,.12);
+    }
+    .report-fab.chrome { bottom: calc(var(--tabs-h) + 16px); }
+    .report-fab.lift { bottom: calc(var(--tabs-h) + 82px); }
+    .report-link { margin-top: auto; border: 0; background: none; color: var(--muted); }
     .bar {
       position: fixed; left: 12px; right: 12px; bottom: calc(var(--tabs-h) + 10px); z-index: 19; height: 58px;
       border-radius: 16px; background: var(--done-ink); color: #fff; display: flex; align-items: center;
@@ -138,6 +157,8 @@ const FULL_SCREEN = /^\/(task\/new|task\/[^/]+\/edit|entry\/|catch-up|away|$)/;
       }
       .brand { display: block !important; font-weight: 700; font-size: 17px; color: var(--ink); padding: 0 12px 16px; }
       .rail-only { display: flex !important; }
+      .report-fab.chrome { display: none; }
+      .report-link { align-items: center; gap: 4px; font-size: 15px; padding: 4px; border-radius: 12px; text-align: left; }
       .tabs a { flex-direction: row; justify-content: flex-start; gap: 4px; font-size: 15px; padding: 4px; border-radius: 12px; }
       .tabs a.on { background: var(--plan-tint); }
       .tabs a.on .pill { background: none; }
@@ -155,6 +176,8 @@ export class App {
   readonly planner = inject(PlannerService);
   readonly timer = inject(TimerService);
   private friends = inject(FriendsService);
+  /** Created at start so errors and steps are recorded from the first moment. */
+  readonly diag = inject(DiagnosticsService);
   readonly tabs = TABS;
 
   /** undefined until Firebase has restored (or ruled out) a session. */
@@ -167,6 +190,14 @@ export class App {
   );
   readonly isLanding = computed(() => this.url().split('?')[0] === '/');
   readonly chrome = computed(() => this.signedIn() && !FULL_SCREEN.test(this.url().split('?')[0]));
+  readonly showReportButton = computed(() =>
+    this.signedIn() && !this.isLanding() && !this.url().startsWith('/focus') && !this.diag.reportOpen(),
+  );
+  readonly reportContext = computed(() => ({
+    plannerReady: this.planner.ready(),
+    timerRunning: this.timer.running(),
+    lastToast: this.planner.saveError(),
+  }));
   readonly showBar = computed(() => this.timer.running() && !this.url().startsWith('/focus'));
   readonly gap = signal<[string, string] | null>(null);
 

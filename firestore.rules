@@ -6,6 +6,15 @@ service cloud.firestore {
     function signedIn() { return request.auth != null; }
     function isUser(uid) { return signedIn() && request.auth.uid == uid; }
 
+    // Problem reports from the in-app button. Anyone signed in can file one as themselves;
+    // nobody can read or change them from the app (read them in the Firebase console).
+    match /feedback/{id} {
+      allow create: if isUser(request.resource.data.uid)
+        && request.resource.data.message is string
+        && request.resource.data.message.size() > 0
+        && request.resource.data.message.size() <= 4000;
+    }
+
     match /users/{uid} {
       // Signed-in users can read profiles (username search, friends' progress).
       allow read: if signedIn();

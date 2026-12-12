@@ -86,6 +86,11 @@ Friends, under `users/{uid}/`:
 | `access/{friendUid}` | What that friend may see: `{ activity, done, habits, goals }`. Owner only; the friend can read their own |
 | `share/{part}` | Summaries of the last 28 days the owner's app publishes. A friend reads a part only while listed in `friends` and allowed in `access` |
 
+Problem reports at `feedback/{id}` (top level): message, page, device, the last 50 errors and warnings,
+the last 30 steps (pages opened and buttons tapped, by label; never field values), and an optional
+screenshot as a small JPEG data URL. Anyone signed in can create one as themselves; nobody can read
+them from the app. Read them in the Firebase console under Firestore → `feedback`.
+
 All dates are local `YYYY-MM-DD` strings and times local `HH:mm` strings.
 
 ## Firestore rules
