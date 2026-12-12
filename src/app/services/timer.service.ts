@@ -92,9 +92,12 @@ export class TimerService {
     }
   }
 
-  async start(title: string, taskId: string | null, mode: TimerMode, minutes = 25, extra: TimerState['extra'] = null): Promise<void> {
+  /** Starts a timer; `startedAt` can be in the past to pick up something already under way. */
+  async start(
+    title: string, taskId: string | null, mode: TimerMode, minutes = 25, extra: TimerState['extra'] = null, startedAt = Date.now(),
+  ): Promise<void> {
     if (!title.trim()) return;
-    this.state.set({ title: title.trim(), taskId, startedAt: Date.now(), mode, minutes, pausedAt: null, pausedMs: 0, extra });
+    this.state.set({ title: title.trim(), taskId, startedAt: Math.min(startedAt, Date.now()), mode, minutes, pausedAt: null, pausedMs: 0, extra });
     this.startTicking();
     await this.persist();
   }

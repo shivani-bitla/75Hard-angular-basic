@@ -133,7 +133,16 @@ interface FormItem { id: string; text: string; done: boolean }
               <div class="row"><label class="grow label" for="f-ddate">Date</label><input id="f-ddate" type="date" [max]="today" [value]="date()" (change)="date.set(val($event))" /></div>
               @if (!noTimes()) {
                 <div class="row"><label class="grow label" for="f-start">Started</label><input id="f-start" type="time" [value]="start()" (change)="start.set(val($event))" /></div>
-                <div class="row"><label class="grow label" for="f-stop">Stopped</label><input id="f-stop" type="time" [value]="stop()" (change)="stop.set(val($event))" /></div>
+                @if (canContinue()) {
+                  <div class="row">
+                    <span class="row-icon" style="background:var(--done)"><app-icon name="timer" [size]="18" /></span>
+                    <label class="grow" for="sw-going"><span class="label">Still going</span><span class="sub">{{ ongoing() ? 'Keeps timing from ' + fmtTime(start()) + ' until you stop it' : 'Switch on if you haven’t stopped yet' }}</span></label>
+                    <span class="switch"><input id="sw-going" type="checkbox" role="switch" [checked]="ongoing()" (change)="ongoing.set(on($event))" /></span>
+                  </div>
+                }
+                @if (!continuing()) {
+                  <div class="row"><label class="grow label" for="f-stop">Stopped</label><input id="f-stop" type="time" [value]="stop()" (change)="stop.set(val($event))" /></div>
+                }
               }
               <div class="row">
                 <label class="grow" for="sw-notimes"><span class="label">Don't remember the times</span><span class="sub">It's logged for the day without times</span></label>
@@ -149,7 +158,7 @@ interface FormItem { id: string; text: string; done: boolean }
                 </select>
               </div>
             }
-            @if (linked() && !(when() === 'now' && isNew())) {
+            @if (linked() && !(when() === 'now' && isNew()) && !continuing()) {
               <div class="row">
                 <label class="grow" for="sw-fin"><span class="label">Finished it</span><span class="sub">{{ finished() ? 'Marks the planned task done' : 'Marks it partly done' }}</span></label>
                 <span class="switch"><input id="sw-fin" type="checkbox" role="switch" [checked]="finished()" (change)="finished.set(on($event))" /></span>
@@ -158,14 +167,14 @@ interface FormItem { id: string; text: string; done: boolean }
           </div>
           </details>
           @if (timesError()) { <p class="group-note err" role="alert">{{ timesError() }}</p> }
-          @if (when() === 'now' && isNew() && timer.running()) {
+          @if (((when() === 'now' && isNew()) || continuing()) && timer.running()) {
             <p class="group-note err" role="alert">A timer is already running for “{{ timer.state()?.title }}”. Stop it first.</p>
           }
 
           <details class="sec">
           <summary class="group-label" id="g-how"><span>How did it go?</span><span class="sum">{{ howSummary() }}</span><app-icon class="chev" name="next" [size]="14" /></summary>
           <div class="group" role="group" aria-labelledby="g-how">
-            @if (when() === 'now' && isNew()) {
+            @if ((when() === 'now' && isNew()) || continuing()) {
               <p class="row muted small">Asked when you stop the timer.</p>
             } @else {
               <div class="row col"><span class="label">Feeling</span><app-feeling-picker [(value)]="feeling" /></div>
@@ -311,6 +320,9 @@ export class TaskFormComponent {
   readonly start = signal('09:00');
   readonly stop = signal('09:30');
   readonly noTimes = signal(false);
+  /** Started but not stopped: save turns it into a running timer from the start time. */
+  readonly ongoing = signal(false);
+  readonly fmtTime = fmtTime;
   readonly feeling = signal<number | null>(null);
   readonly difficulty = signal<number | null>(null);
   readonly kind = signal<Kind | null>(null);
@@ -326,7 +338,7 @@ export class TaskFormComponent {
     this.isNew() ? (this.mode() === 'plan' ? 'New task' : 'Log done') : this.mode() === 'plan' ? 'Edit task' : 'Edit entry',
   );
   readonly saveLabel = computed(() =>
-    this.mode() === 'done' && this.isNew() && this.when() === 'now' ? 'Start timer' : 'Save',
+    this.mode() === 'done' && ((this.isNew() && this.when() === 'now') || this.continuing()) ? 'Start timer' : 'Save',
   );
   readonly goalPeriod = computed(() => monthKeyOf(this.hasDate() || this.mode() === 'done' ? this.date() || this.today : this.today));
   readonly goalMonth = computed(() => monthTitle(this.goalPeriod()));
@@ -335,6 +347,12 @@ export class TaskFormComponent {
     const from = this.fromDate();
     return !!this.task && this.task.repeat !== 'once' && !!from && !!this.task.date && from > this.task.date;
   });
+
+  /** "Still going" is offered for today's times; it becomes a running timer on save. */
+  readonly canContinue = computed(() =>
+    this.mode() === 'done' && !(this.isNew() && this.when() === 'now') && !this.noTimes() && this.date() === this.today,
+  );
+  readonly continuing = computed(() => this.canContinue() && this.ongoing());
 
   /** One-line summaries shown on collapsed sections. */
   readonly dtSummary = computed(() => {
@@ -345,6 +363,7 @@ export class TaskFormComponent {
     }
     if (this.isNew() && this.when() === 'now') return `Start now · ${this.pomodoro() ? 'Pomodoro 25 min' : 'Stopwatch'}`;
     const day = this.date() ? shortDate(this.date()) : 'No date';
+    if (this.continuing()) return `${day} · ${fmtTime(this.start())} – still going`;
     return this.noTimes() ? `${day} · No times` : `${day} · ${fmtTime(this.start())}–${fmtTime(this.stop())}`;
   });
   readonly howSummary = computed(() =>
@@ -362,6 +381,10 @@ export class TaskFormComponent {
     if (!this.date()) return 'Pick the day it happened.';
     if (this.date() > this.today) return "Done can't be in the future. Plan it instead.";
     if (this.noTimes()) return '';
+    if (this.continuing()) {
+      if (!this.start()) return 'Add when you started.';
+      return minutesOf(this.start()) > minutesOf(this.planner.nowHHMM()) ? "Started can't be later than now." : '';
+    }
     if (!this.start() || !this.stop()) return 'Add both times, or switch on “Don’t remember the times”.';
     if (minutesOf(this.stop()) <= minutesOf(this.start())) return 'Stopped has to be after Started.';
     return '';
@@ -375,7 +398,7 @@ export class TaskFormComponent {
       if (this.repeat() !== 'once' && this.hasUntil() && (!this.until() || this.until() < this.date())) return false;
       return true;
     }
-    if (this.isNew() && this.when() === 'now') return !this.timer.running();
+    if ((this.isNew() && this.when() === 'now') || this.continuing()) return !this.timer.running() && !this.timesError();
     return !this.timesError();
   });
 
@@ -533,6 +556,18 @@ export class TaskFormComponent {
         await this.timer.start(this.title(), taskId, this.pomodoro() ? 'pomodoro' : 'stopwatch', 25, {
           description: this.description().trim(), kind: this.kind(), items: this.items(),
         });
+        this.leave(['/focus'], {}, true);
+        return;
+      }
+
+      if (this.continuing()) {
+        const [h, m] = this.start().split(':').map(Number);
+        const startedAt = new Date(this.date() + 'T00:00:00');
+        startedAt.setHours(h, m, 0, 0);
+        if (this.entry) await this.planner.deleteEntry(this.entry.id); // The timer saves a fresh entry when stopped.
+        await this.timer.start(this.title(), taskId, 'stopwatch', 25, {
+          description: this.description().trim(), kind: this.kind(), items: this.items(),
+        }, startedAt.getTime());
         this.leave(['/focus'], {}, true);
         return;
       }
