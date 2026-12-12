@@ -4,7 +4,7 @@ import {
   Firestore, collection, deleteDoc, doc, documentId, getDoc, getDocs, query, setDoc, updateDoc, where,
 } from '@angular/fire/firestore';
 import {
-  addDays, addMonths, dayOfMonth, daysBetween, hhmmFromDate, minutesOf, monthKeyOf, newId, todayStr, weekdayOf,
+  addDays, addMonths, dayOfMonth, monthTitle, daysBetween, hhmmFromDate, minutesOf, monthKeyOf, newId, todayStr, weekdayOf,
 } from './date-utils';
 import {
   Away, DayDoc, Entry, EventItem, Goal, MetaState, PlanTask, Status, Vision,
@@ -38,6 +38,9 @@ export class PlannerService {
   private readonly days = signal<Record<string, DayDoc>>({});
   private readonly entryMap = signal<Record<string, Entry>>({});
   private readonly loadedMonths = signal<Set<string>>(new Set());
+  private readonly failedMonths = signal<Set<string>>(new Set());
+  /** Bumped on every reset, so loads started for a previous user are dropped. */
+  private generation = 0;
   private monthLoads = new Map<string, Promise<void>>();
   private initPromise: Promise<void> | null = null;
   private initUid: string | null = null;
@@ -66,7 +69,7 @@ export class PlannerService {
     this.reset();
     this.initPromise = this.loadAll().catch((err) => {
       console.error('Could not load the planner', err);
-      this.saveError.set("Couldn't load your planner. Check your connection and reload.");
+      this.saveError.set(problem("Couldn't load your planner", err));
       this.ready.set(true);
     });
     return this.initPromise;
@@ -76,7 +79,8 @@ export class PlannerService {
     this.ready.set(false);
     this.tasks.set([]); this.goals.set([]); this.events.set([]); this.away.set([]);
     this.visions.set({}); this.days.set({}); this.entryMap.set({});
-    this.loadedMonths.set(new Set()); this.monthLoads.clear();
+    this.loadedMonths.set(new Set()); this.failedMonths.set(new Set()); this.monthLoads.clear();
+    this.generation++;
   }
 
   private async loadAll(): Promise<void> {
@@ -130,10 +134,18 @@ export class PlannerService {
     return this.loadedMonths().has(monthKey);
   }
 
+  isMonthFailed(monthKey: string): boolean {
+    return this.failedMonths().has(monthKey);
+  }
+
   /** Loads one month's day ticks and Done entries. */
   ensureMonth(monthKey: string): Promise<void> {
+    // Signed out (e.g. a page still on screen while logging out): nothing to load.
+    if (!this.auth.currentUser) return Promise.resolve();
     const existing = this.monthLoads.get(monthKey);
     if (existing) return existing;
+    const gen = this.generation;
+    this.failedMonths.update((s) => { const n = new Set(s); n.delete(monthKey); return n; });
     const from = `${monthKey}-01`;
     const to = `${monthKey}-31`;
     this.loading.update((n) => n + 1);
@@ -142,6 +154,7 @@ export class PlannerService {
         getDocs(query(collection(this.fs, this.path('days')), where(documentId(), '>=', from), where(documentId(), '<=', to))),
         getDocs(query(collection(this.fs, this.path('entries')), where(documentId(), '>=', from), where(documentId(), '<=', to + '~'))),
       ]);
+      if (gen !== this.generation) return; // Another user signed in meanwhile.
       const days = { ...this.days() };
       daySnap.docs.forEach((d) => {
         const data = d.data() as Partial<DayDoc>;
@@ -156,9 +169,11 @@ export class PlannerService {
       this.entryMap.set(entries);
       this.loadedMonths.update((s) => new Set(s).add(monthKey));
     })().catch((err) => {
-      this.monthLoads.delete(monthKey);
+      if (gen !== this.generation) return;
+      this.monthLoads.delete(monthKey); // So the next visit tries again.
+      this.failedMonths.update((s) => new Set(s).add(monthKey));
       console.error('Could not load', monthKey, err);
-      this.saveError.set("Couldn't load this month. Check your connection.");
+      this.saveError.set(problem(`Couldn't load ${monthTitle(monthKey)}`, err));
     }).finally(() => this.loading.update((n) => n - 1));
     this.monthLoads.set(monthKey, load);
     return load;
@@ -301,7 +316,7 @@ export class PlannerService {
       return true;
     } catch (err) {
       console.error('Save failed', path, err);
-      this.saveError.set("Couldn't save. Check your connection and try again.");
+      this.saveError.set(problem("Couldn't save", err));
       return false;
     }
   }
@@ -421,4 +436,13 @@ export class PlannerService {
   nowHHMM(): string {
     return hhmmFromDate(new Date());
   }
+}
+
+/** A user-facing error line that names the cause, so a rules problem isn't mistaken for a bad connection. */
+function problem(what: string, err: unknown): string {
+  const code = String((err as { code?: string })?.code ?? '');
+  if (code === 'permission-denied') return `${what}: access was refused (permission-denied). Sign out and in again; if it keeps happening, the database rules need updating.`;
+  if (code === 'unavailable') return `${what}: you seem to be offline. Check your connection and try again.`;
+  if (code === 'unauthenticated' || (err as Error)?.message === 'Not signed in') return `${what}: you're signed out. Sign in again.`;
+  return `${what}${code ? ` (${code})` : ''}. Check your connection and try again.`;
 }
