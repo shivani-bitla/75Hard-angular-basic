@@ -24,6 +24,8 @@ export class PlannerService {
   private auth = inject(Auth);
 
   readonly ready = signal(false);
+  /** Month loads in flight, for the progress bar. */
+  readonly loading = signal(0);
   /** Last failed save, shown as a toast. */
   readonly saveError = signal<string | null>(null);
 
@@ -134,6 +136,7 @@ export class PlannerService {
     if (existing) return existing;
     const from = `${monthKey}-01`;
     const to = `${monthKey}-31`;
+    this.loading.update((n) => n + 1);
     const load = (async () => {
       const [daySnap, entrySnap] = await Promise.all([
         getDocs(query(collection(this.fs, this.path('days')), where(documentId(), '>=', from), where(documentId(), '<=', to))),
@@ -156,7 +159,7 @@ export class PlannerService {
       this.monthLoads.delete(monthKey);
       console.error('Could not load', monthKey, err);
       this.saveError.set("Couldn't load this month. Check your connection.");
-    });
+    }).finally(() => this.loading.update((n) => n - 1));
     this.monthLoads.set(monthKey, load);
     return load;
   }

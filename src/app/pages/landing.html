@@ -31,7 +31,7 @@
       </p>
       <div class="ctas">
         <button type="button" class="btn primary big" (click)="login()" [disabled]="busy()">
-          {{ busy() ? 'Signing in…' : 'Get started with Google' }}
+          @if (busy()) { <span class="spinner" aria-hidden="true"></span> Signing in… } @else { Get started with Google }
         </button>
         <a class="more" href="#how">See how it works</a>
       </div>
@@ -120,7 +120,7 @@
       <h2 id="final-title">Make today a little lighter.</h2>
       <p>Sign in with Google and your planner is ready.</p>
       <button type="button" class="btn big" (click)="login()" [disabled]="busy()">
-        {{ busy() ? 'Signing in…' : 'Get started with Google' }}
+        @if (busy()) { <span class="spinner" aria-hidden="true"></span> Signing in… } @else { Get started with Google }
       </button>
     </div>
   </div>

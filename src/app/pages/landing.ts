@@ -54,6 +54,17 @@ const STEPS = [
   { title: 'Look back', text: 'Week, Month and Year show where the time went and how your goals are moving.' },
 ];
 
+/** Remembers across the Google redirect that a sign-in is in progress. */
+function storage(op: 'get' | 'set' | 'clear'): boolean {
+  try {
+    if (op === 'set') sessionStorage.setItem('signingIn', '1');
+    if (op === 'clear') sessionStorage.removeItem('signingIn');
+    return sessionStorage.getItem('signingIn') === '1';
+  } catch {
+    return false;
+  }
+}
+
 @Component({
   selector: 'app-landing',
   standalone: true,
@@ -74,10 +85,12 @@ export class LandingComponent {
   constructor() {
     // Signed-in people came for their planner, not the pitch.
     user(this.auth).pipe(take(1)).subscribe((u) => { if (u) this.router.navigate(['/day']); });
-    // Back from a Google redirect: finish signing in, or say why it failed.
+    // Back from a Google redirect: show we're working on it, then finish signing in.
+    if (storage('get')) this.busy.set(true);
     getRedirectResult(this.auth)
       .then((result) => { if (result?.user) this.router.navigate(['/day']); })
-      .catch((e) => this.fail(e));
+      .catch((e) => this.fail(e))
+      .finally(() => { storage('clear'); if (!this.auth.currentUser) this.busy.set(false); });
   }
 
   async login() {
@@ -90,6 +103,7 @@ export class LandingComponent {
       // or Instagram). Elsewhere (previews, localhost) the handler is on another
       // domain, where Safari blocks redirect sign-in, so use a popup there.
       if (this.auth.config.authDomain === location.hostname) {
+        storage('set');
         await signInWithRedirect(this.auth, provider);
         return; // The page navigates to Google.
       }
@@ -98,6 +112,7 @@ export class LandingComponent {
     } catch (e) {
       const code = (e as { code?: string }).code ?? '';
       if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment'].includes(code)) {
+        storage('set');
         await signInWithRedirect(this.auth, provider).catch((err) => this.fail(err));
         return;
       }

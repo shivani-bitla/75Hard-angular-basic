@@ -39,9 +39,13 @@ const FULL_SCREEN = /^\/(task\/new|task\/[^/]+\/edit|entry\/|catch-up|away|$)/;
       </nav>
     }
 
+    @if (planner.loading() > 0 && planner.ready()) { <div class="progress" role="progressbar" aria-label="Loading"></div> }
+
     <main id="main" [class.with-chrome]="chrome()" [class.with-bar]="chrome() && showBar()">
-      @if (signedIn() && !planner.ready() && !isLanding()) {
-        <p class="empty" role="status">Loading your planner…</p>
+      @if (authPending() && !isLanding()) {
+        <div class="loading" role="status"><span class="spinner" aria-hidden="true"></span>Signing you in…</div>
+      } @else if (signedIn() && !planner.ready() && !isLanding()) {
+        <div class="loading" role="status"><span class="spinner" aria-hidden="true"></span>Loading your planner…</div>
       } @else {
         <router-outlet />
       }
@@ -151,7 +155,9 @@ export class App {
   readonly timer = inject(TimerService);
   readonly tabs = TABS;
 
-  private readonly currentUser = toSignal(user(this.auth), { initialValue: null });
+  /** undefined until Firebase has restored (or ruled out) a session. */
+  private readonly currentUser = toSignal(user(this.auth), { initialValue: undefined });
+  readonly authPending = computed(() => this.currentUser() === undefined);
   readonly signedIn = computed(() => !!this.currentUser());
   private readonly url = toSignal(
     this.router.events.pipe(filter((e) => e instanceof NavigationEnd), map((e) => (e as NavigationEnd).urlAfterRedirects)),

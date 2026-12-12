@@ -6,7 +6,7 @@ import { FocusOnInitDirective } from '../components/focus-on-init';
 import { PlannerService } from '../services/planner.service';
 import { TimerService } from '../services/timer.service';
 import {
-  addDays, hhmmOf, minutesOf, monthKeyOf, monthTitle, newId, shortDate, todayStr,
+  addDays, fmtTime, hhmmOf, minutesOf, monthKeyOf, monthTitle, newId, shortDate, todayStr,
 } from '../services/date-utils';
 import { Deadline, Entry, Kind, PlanTask, REPEAT_LABELS, Repeat } from '../services/planner.models';
 
@@ -23,7 +23,9 @@ interface FormItem { id: string; text: string; done: boolean }
         <button type="button" class="round" (click)="cancel()" aria-label="Cancel"><app-icon name="close" /></button>
         <h1>{{ heading() }}</h1>
         <button type="button" class="round" [class.primary]="mode() === 'plan'" [class.done]="mode() === 'done'"
-          (click)="save()" [disabled]="!valid() || saving()" [attr.aria-label]="saveLabel()"><app-icon name="check" /></button>
+          (click)="save()" [disabled]="!valid() || saving()" [attr.aria-label]="saving() ? 'Saving' : saveLabel()" [attr.aria-busy]="saving()">
+          @if (saving()) { <span class="spinner" aria-hidden="true"></span> } @else { <app-icon name="check" /> }
+        </button>
       </header>
 
       @if (notFound()) {
@@ -43,15 +45,16 @@ interface FormItem { id: string; text: string; done: boolean }
           <input id="f-title" class="field title" placeholder="Title" autocomplete="off" [appFocusOnInit]="isNew()"
             [value]="title()" (input)="title.set(val($event))" (keydown.enter)="save()" />
           <label class="visually-hidden" for="f-desc">Description</label>
-          <textarea id="f-desc" class="field" rows="2" placeholder="Description" [value]="description()" (input)="description.set(val($event))"></textarea>
+          <textarea id="f-desc" class="field desc" rows="4" placeholder="Description" [value]="description()" (input)="description.set(val($event))"></textarea>
         </div>
         @if (linked(); as t) {
           <p class="group-note">Time on your planned task “{{ t.title }}”.</p>
         }
 
         <!-- Date & Time -->
-        <h2 class="group-label" id="g-dt">Date &amp; Time</h2>
         @if (mode() === 'plan') {
+          <details class="sec" open>
+          <summary class="group-label" id="g-dt"><span>Date &amp; Time</span><span class="sum">{{ dtSummary() }}</span><app-icon class="chev" name="next" [size]="14" /></summary>
           <div class="group" role="group" aria-labelledby="g-dt">
             <div class="row">
               <span class="row-icon" style="background:#ef4444"><app-icon name="calendar" [size]="18" /></span>
@@ -107,7 +110,10 @@ interface FormItem { id: string; text: string; done: boolean }
           @if (hasDeadline() && remind() !== 'none') {
             <p class="group-note">Reminders show in the app on the day. Phone notifications aren't set up yet.</p>
           }
+          </details>
         } @else {
+          <details class="sec">
+          <summary class="group-label" id="g-dt"><span>Date &amp; Time</span><span class="sum">{{ dtSummary() }}</span><app-icon class="chev" name="next" [size]="14" /></summary>
           <div class="group" role="group" aria-labelledby="g-dt">
             @if (isNew()) {
               <div class="row">
@@ -150,12 +156,14 @@ interface FormItem { id: string; text: string; done: boolean }
               </div>
             }
           </div>
+          </details>
           @if (timesError()) { <p class="group-note err" role="alert">{{ timesError() }}</p> }
           @if (when() === 'now' && isNew() && timer.running()) {
             <p class="group-note err" role="alert">A timer is already running for “{{ timer.state()?.title }}”. Stop it first.</p>
           }
 
-          <h2 class="group-label" id="g-how">How did it go?</h2>
+          <details class="sec">
+          <summary class="group-label" id="g-how"><span>How did it go?</span><span class="sum">{{ howSummary() }}</span><app-icon class="chev" name="next" [size]="14" /></summary>
           <div class="group" role="group" aria-labelledby="g-how">
             @if (when() === 'now' && isNew()) {
               <p class="row muted small">Asked when you stop the timer.</p>
@@ -165,10 +173,12 @@ interface FormItem { id: string; text: string; done: boolean }
             }
           </div>
           <p class="group-note">Optional. Helps you spot what drains you and what gets easier.</p>
+          </details>
         }
 
         <!-- Organisation -->
-        <h2 class="group-label" id="g-org">Organisation</h2>
+        <details class="sec" [open]="mode() === 'plan'">
+        <summary class="group-label" id="g-org"><span>Checklist &amp; goal</span><span class="sum">{{ orgSummary() }}</span><app-icon class="chev" name="next" [size]="14" /></summary>
         <div class="group" role="group" aria-labelledby="g-org">
           @if (mode() === 'done') {
             <div class="row col">
@@ -180,7 +190,8 @@ interface FormItem { id: string; text: string; done: boolean }
             </div>
           }
           <div class="row col">
-            <span class="label" id="items-l">Items</span>
+            <span class="label" id="items-l">Checklist</span>
+            <span class="sub">Steps inside this {{ kindWord() }}. {{ mode() === 'done' ? 'Tick the ones you did.' : 'Tick them off on the day.' }}</span>
             <ul class="items" aria-labelledby="items-l">
               @for (it of items(); track it.id) {
                 <li>
@@ -194,8 +205,8 @@ interface FormItem { id: string; text: string; done: boolean }
               }
             </ul>
             <div class="add-item">
-              <label class="visually-hidden" for="f-item">New item</label>
-              <input id="f-item" placeholder="Add an item" [value]="newItem()" (input)="newItem.set(val($event))" (keydown.enter)="addItem($event)" />
+              <label class="visually-hidden" for="f-item">New step</label>
+              <input id="f-item" placeholder="Add a step" [value]="newItem()" (input)="newItem.set(val($event))" (keydown.enter)="addItem($event)" />
               <button type="button" class="link-btn" (click)="addItem()" [disabled]="!newItem().trim()">Add</button>
             </div>
           </div>
@@ -209,6 +220,7 @@ interface FormItem { id: string; text: string; done: boolean }
           </div>
         </div>
         @if (!goals().length) { <p class="group-note">Add goals on the Month page to link tasks to them.</p> }
+        </details>
 
         @if (!isNew()) {
           <div class="group danger-zone">
@@ -241,6 +253,13 @@ interface FormItem { id: string; text: string; done: boolean }
   `,
   styles: [`
     .top { margin-top: 12px; }
+    .desc { min-height: 120px; }
+    .sec > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; padding-right: 16px; }
+    .sec > summary::-webkit-details-marker { display: none; }
+    .sum { flex: 1; min-width: 0; text-align: right; text-transform: none; letter-spacing: 0; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .chev { flex: none; transition: transform .15s; }
+    .sec[open] > summary .chev { transform: rotate(90deg); }
+    .sec[open] > summary .sum { visibility: hidden; }
     .row.col { flex-direction: column; align-items: stretch; gap: 8px; padding-top: 12px; padding-bottom: 12px; }
     .items { list-style: none; margin: 0; padding: 0; }
     .items li { display: flex; align-items: center; gap: 8px; min-height: 40px; border-bottom: 1px solid var(--line); }
@@ -315,6 +334,27 @@ export class TaskFormComponent {
   readonly canStopFrom = computed(() => {
     const from = this.fromDate();
     return !!this.task && this.task.repeat !== 'once' && !!from && !!this.task.date && from > this.task.date;
+  });
+
+  /** One-line summaries shown on collapsed sections. */
+  readonly dtSummary = computed(() => {
+    if (this.mode() === 'plan') {
+      if (!this.hasDate()) return 'Someday';
+      return [shortDate(this.date()), this.hasTime() ? fmtTime(this.time()) : '', this.repeat() !== 'once' ? REPEAT_LABELS[this.repeat()] : '']
+        .filter(Boolean).join(' · ');
+    }
+    if (this.isNew() && this.when() === 'now') return `Start now · ${this.pomodoro() ? 'Pomodoro 25 min' : 'Stopwatch'}`;
+    const day = this.date() ? shortDate(this.date()) : 'No date';
+    return this.noTimes() ? `${day} · No times` : `${day} · ${fmtTime(this.start())}–${fmtTime(this.stop())}`;
+  });
+  readonly howSummary = computed(() =>
+    this.feeling() != null || this.difficulty() != null ? 'Rated' : 'Optional',
+  );
+  readonly orgSummary = computed(() => {
+    const n = this.items().length;
+    const goal = this.goals().find((g) => g.id === this.goalId());
+    const parts = [n ? `${n} step${n === 1 ? '' : 's'}` : '', goal ? goal.text : ''].filter(Boolean);
+    return parts.length ? parts.join(' · ') : 'Optional';
   });
 
   readonly timesError = computed(() => {
