@@ -13,7 +13,7 @@ Other views:
 - **Focus timer**: Pomodoro (15–50 min) or stopwatch. It only starts on a planned task or a named "Other" task; Stop saves a Done entry and asks whether the task is finished.
 - **Catch-up**: after 2+ days with nothing logged, "Welcome back" offers to fill them in day by day (no times needed, saved as "logged later") or as one stretch of time away.
 - **Time away**: dates, reason, notes, rough counts for repeating tasks, and deadlines that fall inside. Repeating tasks pause, so those days don't count as missed. It can be set ahead of a trip.
-- **Friends**: unchanged. Daily habits from the old version become daily repeating tasks, and ticking them still updates the profile that friends see.
+- **Friends**: find people by username, send and accept requests. Each friend sees only what you allow: daily activity (on by default), what you did, habits, or monthly goals. Plans, notes and feelings stay private.
 
 Phones get bottom tabs; screens 900px and wider get a left rail.
 
@@ -47,12 +47,12 @@ src/app/
     week.ts, month.ts, year.ts
     catch-up.ts         /catch-up/:date?to=
     away.ts             /away/new, /away/:id
-    friends.ts          search users, requests, friends' habit streaks
+    friends.ts          find people, requests, friends' shared progress, per-friend access
   services/
     planner.models.ts   data types
     planner.service.ts  all planner data: signal cache, optimistic Firestore writes
     timer.service.ts    the one running timer (saved so a reload picks it up)
-    task.service.ts     profile, habit logs, friends
+    friends.service.ts  friends, access per friend, publishing share summaries
     date-utils.ts       local YYYY-MM-DD / HH:mm helpers
     auth.guard.ts       blocks app pages when signed out
 ```
@@ -76,6 +76,15 @@ Planner data, owner only, under `users/{uid}/`:
 | `away/{id}` | Time away |
 | `vision/{YYYY}` | Vision statement and tiles |
 | `meta/timer`, `meta/state` | Running timer; last day the app was opened (for catch-up) |
+
+Friends, under `users/{uid}/`:
+
+| Path | What |
+| --- | --- |
+| `friendRequests/{fromUid}` | Pending request; the sender creates it |
+| `friends/{friendUid}` | Accepted friend. The other person can add themselves only when accepting a request |
+| `access/{friendUid}` | What that friend may see: `{ activity, done, habits, goals }`. Owner only; the friend can read their own |
+| `share/{part}` | Summaries of the last 28 days the owner's app publishes. A friend reads a part only while listed in `friends` and allowed in `access` |
 
 All dates are local `YYYY-MM-DD` strings and times local `HH:mm` strings.
 

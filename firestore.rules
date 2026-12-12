@@ -24,10 +24,30 @@ service cloud.firestore {
           && col in ['tasks', 'days', 'entries', 'goals', 'events', 'away', 'vision', 'meta', 'journal'];
       }
 
-      // Owner manages their list; the other party can add themselves (mutual add on accept).
+      // Owner manages their list. The other person can add themselves only when accepting
+      // the owner's request (it sits in their friendRequests), and can remove themselves.
       match /friends/{friendUid} {
-        allow read: if signedIn();
-        allow write: if isUser(uid) || isUser(friendUid);
+        allow read: if isUser(uid) || isUser(friendUid);
+        allow create: if isUser(uid)
+          || (isUser(friendUid) && exists(/databases/$(database)/documents/users/$(friendUid)/friendRequests/$(uid)));
+        allow update: if isUser(uid);
+        allow delete: if isUser(uid) || isUser(friendUid);
+      }
+
+      // What each friend may see: { activity, done, habits, goals } as true/false. Owner sets it.
+      match /access/{friendUid} {
+        allow read: if isUser(uid) || isUser(friendUid);
+        allow write: if isUser(uid);
+      }
+
+      // Summaries the owner shares. A friend can read a part only while they are on the
+      // owner's friends list and the owner has switched that part on for them.
+      match /share/{part} {
+        allow write: if isUser(uid);
+        allow read: if isUser(uid)
+          || (signedIn()
+            && exists(/databases/$(database)/documents/users/$(uid)/friends/$(request.auth.uid))
+            && get(/databases/$(database)/documents/users/$(uid)/access/$(request.auth.uid)).data.get(part, false) == true);
       }
     }
   }

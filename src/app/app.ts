@@ -7,6 +7,7 @@ import { IconComponent } from './components/icon';
 import { FocusOnInitDirective } from './components/focus-on-init';
 import { PlannerService } from './services/planner.service';
 import { TimerService } from './services/timer.service';
+import { FriendsService } from './services/friends.service';
 import { fmtClock, fmtTime, hhmmFromDate, longDate, todayStr } from './services/date-utils';
 
 const TABS = [
@@ -153,6 +154,7 @@ export class App {
   private router = inject(Router);
   readonly planner = inject(PlannerService);
   readonly timer = inject(TimerService);
+  private friends = inject(FriendsService);
   readonly tabs = TABS;
 
   /** undefined until Firebase has restored (or ruled out) a session. */
@@ -182,11 +184,13 @@ export class App {
   constructor() {
     effect(() => {
       if (this.currentUser()) void this.start();
+      else this.friends.stop();
     });
   }
 
   private async start(): Promise<void> {
     await Promise.all([this.planner.init(), this.timer.load()]);
+    void this.friends.start().catch((err) => console.error('Could not start sharing', err));
     const today = todayStr();
     if (this.planner.meta().lastSeen === today) return;
     const gap = await this.planner.findGap(today);
