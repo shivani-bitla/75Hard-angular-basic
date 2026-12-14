@@ -15,6 +15,14 @@ service cloud.firestore {
         && request.resource.data.message.size() <= 4000;
     }
 
+    // Usernames are unique: whoever creates usernames/{name} owns it. Only the owner can release it.
+    match /usernames/{name} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid
+        && name.matches('^[a-z0-9._]{3,20}$');
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
     match /users/{uid} {
       // Signed-in users can read profiles (username search, friends' progress).
       allow read: if signedIn();

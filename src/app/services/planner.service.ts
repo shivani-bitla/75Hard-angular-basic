@@ -7,6 +7,7 @@ import {
 import {
   addDays, addMonths, dayOfMonth, monthTitle, daysBetween, hhmmFromDate, minutesOf, monthKeyOf, newId, todayStr, weekdayOf,
 } from './date-utils';
+import { ProfileService } from './profile.service';
 import {
   Away, DayDoc, Entry, EventItem, Goal, MetaState, PlanTask, Status, Vision,
 } from './planner.models';
@@ -47,6 +48,7 @@ export const pendingWrites = signal(0);
 export class PlannerService {
   private fs = inject(Firestore);
   private auth = inject(Auth);
+  private profiles = inject(ProfileService);
 
   readonly ready = signal(false);
   /** Month loads in flight, for the progress bar. */
@@ -202,7 +204,7 @@ export class PlannerService {
     // meta/state is a single doc; read it once (it only holds lastSeen and the seeded flag).
     const metaSnap = await getDoc(doc(this.fs, this.path('meta', 'state')));
     const meta = metaSnap.exists() ? (metaSnap.data() as MetaState) : { lastSeen: null, seeded: false };
-    this.meta.set({ lastSeen: meta.lastSeen ?? null, seeded: !!meta.seeded });
+    this.meta.set({ lastSeen: meta.lastSeen ?? null, seeded: !!meta.seeded, theme: meta.theme });
     await this.ensureProfileAndSeed();
     const today = todayStr();
     await this.ensureRange(addDays(today, -7), addDays(today, 7));
@@ -226,8 +228,10 @@ export class PlannerService {
     const snap = await getDoc(profileRef);
     const user = this.auth.currentUser;
     if (!snap.exists()) {
+      // First sign-in: this is where a new account gets its public profile and a unique username.
+      const username = await this.profiles.reserveFirstUsername(user?.email ?? null);
       await setDoc(profileRef, {
-        username: (user?.email?.split('@')[0] ?? `user_${this.uid.slice(0, 5)}`).toLowerCase(),
+        username,
         displayName: user?.displayName || 'Planner',
         startDate: todayStr(), tasksConfig: [], logs: {}, onboarded: true,
       });

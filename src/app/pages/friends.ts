@@ -143,7 +143,7 @@ interface FriendCard extends Person { view: FriendView | null }
     }
   `,
   styles: [`
-    .inp { border: 0; background: #f2f2f7; border-radius: 8px; padding: 10px; font-size: 15px; min-width: 0; }
+    .inp { border: 0; background: var(--page); border-radius: 8px; padding: 10px; font-size: 15px; min-width: 0; }
     .btn.sm { min-height: 34px; padding: 0 12px; font-size: 14px; }
     .card-f { margin-bottom: 14px; }
     .row.col { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 16px; }

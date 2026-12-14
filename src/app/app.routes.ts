@@ -21,6 +21,7 @@ export const routes: Routes = [
   { path: 'catch-up/:date', ...page(() => import('./pages/catch-up').then((m) => m.CatchUpComponent)) },
   { path: 'away/new', ...page(() => import('./pages/away').then((m) => m.AwayComponent)) },
   { path: 'away/:id', ...page(() => import('./pages/away').then((m) => m.AwayComponent)) },
+  { path: 'profile', ...page(() => import('./pages/profile').then((m) => m.ProfileComponent)) },
   { path: 'friends', ...page(() => import('./pages/friends').then((m) => m.FriendsComponent)) },
   // Old links.
   { path: 'journal', redirectTo: 'day' },

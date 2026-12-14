@@ -99,7 +99,7 @@ p.row { margin: 0; }
   width: 30px; height: 30px; flex: none; border-radius: 8px; display: grid; place-items: center; color: #fff;
 }
 .row input[type='date'], .row input[type='time'], .row select {
-  border: 0; background: #f2f2f7; border-radius: 8px; padding: 6px 8px; font-size: 15px; color: var(--ink);
+  border: 0; background: var(--page); border-radius: 8px; padding: 6px 8px; font-size: 15px; color: var(--ink);
 }
 .field {
   display: block; width: 100%; border: 0; padding: 12px 16px; font-size: 16px; background: transparent;
@@ -143,7 +143,7 @@ p.row { margin: 0; }
   text-decoration: none;
 }
 .chip[aria-pressed='true'] { background: var(--plan-tint); border-color: var(--plan); color: var(--plan-ink); }
-.chip.done { background: #ecfdf5; border-color: transparent; color: #065f46; }
+.chip.done { background: var(--done-tint); border-color: transparent; color: var(--done-ink); }
 .chip.soft { background: #f3f4f6; border-color: transparent; color: #374151; }
 .chip.warn { background: #fff7ed; border-color: transparent; color: #9a3412; }
 .chip.primary { background: var(--plan); border-color: var(--plan); color: #fff; font-weight: 600; }

@@ -9,6 +9,7 @@ import { PlannerService } from './services/planner.service';
 import { TimerService } from './services/timer.service';
 import type { FriendsService } from './services/friends.service';
 import { DiagnosticsService } from './services/diagnostics.service';
+import { ThemeService } from './services/theme.service';
 import { ReportComponent } from './components/report';
 import { fmtClock, fmtTime, hhmmFromDate, longDate, todayStr } from './services/date-utils';
 
@@ -189,6 +190,8 @@ export class App {
   private friends: FriendsService | null = null;
   /** Created at start so errors and steps are recorded from the first moment. */
   readonly diag = inject(DiagnosticsService);
+  /** Applies the saved colour theme from the first frame. */
+  private theme = inject(ThemeService);
   readonly tabs = TABS;
 
   /** undefined until Firebase has restored (or ruled out) a session. */

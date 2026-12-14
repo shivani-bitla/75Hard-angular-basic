@@ -93,6 +93,19 @@ them from the app. Read them in the Firebase console under Firestore → `feedba
 
 All dates are local `YYYY-MM-DD` strings and times local `HH:mm` strings.
 
+## Accounts, profile and themes
+
+There is no sign-up form. Firebase Auth creates the account the first time someone signs in with Google;
+on that first load the app creates their public profile at `users/{uid}` and reserves a unique username
+(the first part of their email, plus four digits if taken) at `usernames/{name}`. The Profile page
+(avatar menu → Profile & theme) changes the name and username (a transaction reserves the new name and
+releases the old one), switches the colour theme, and signs out.
+
+Themes are sets of the colour tokens in `styles.css` (`src/app/services/theme.service.ts`): Classic and
+Rose so far. The choice applies from the first frame (kept on the device) and is saved in `meta/state`, so
+it follows the person to other devices. To add one, add an entry to `THEMES`; the palette picker artifact
+produces the tokens.
+
 ## Sync, offline and saving
 
 **Live listeners, not polling.** The planner subscribes to Firestore with `onSnapshot`: tasks, goals,

@@ -134,6 +134,8 @@ export interface TimerState {
 export interface MetaState {
   lastSeen: string | null;
   seeded: boolean;
+  /** Colour theme id (see ThemeService). */
+  theme?: string;
 }
 
 export const AWAY_REASONS = ['Travel', 'Sick', 'Family', 'Break', 'Work trip', 'Other'];

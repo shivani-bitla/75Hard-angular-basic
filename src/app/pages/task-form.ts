@@ -275,7 +275,7 @@ interface FormItem { id: string; text: string; done: boolean }
     .items .check, .item-text { flex: 1; }
     .icon-btn { width: 36px; height: 36px; border: 0; background: none; color: var(--muted); border-radius: 50%; display: grid; place-items: center; }
     .add-item { display: flex; gap: 8px; align-items: center; }
-    .add-item input { flex: 1; border: 0; background: #f2f2f7; border-radius: 8px; padding: 10px; font-size: 15px; }
+    .add-item input { flex: 1; border: 0; background: var(--page); border-radius: 8px; padding: 10px; font-size: 15px; }
     .danger-zone { margin-top: 28px; }
     .row.danger { color: var(--danger); font-weight: 600; }
     .err { color: var(--danger); }

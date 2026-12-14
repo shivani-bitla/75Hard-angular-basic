@@ -126,8 +126,8 @@ export const TILE_ART: Record<string, { name: string; bg: string; ink: string; d
     .card-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     .card-row h2 { margin: 0; font-size: 16px; }
     .row-links { display: flex; gap: 12px; align-items: center; }
-    .vision { background: linear-gradient(135deg, #1e3a8a, #1d4ed8); color: #fff; border-radius: 16px; padding: 16px; }
-    .vision h2 { margin: 0 0 8px; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: #bfdbfe; }
+    .vision { background: linear-gradient(135deg, var(--plan-ink), var(--plan)); color: #fff; border-radius: 16px; padding: 16px; }
+    .vision h2 { margin: 0 0 8px; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: color-mix(in srgb, var(--plan-tint) 85%, #fff); }
     .vision textarea { width: 100%; border: 0; border-radius: 10px; background: rgba(255,255,255,.12); color: #fff; padding: 10px; font-size: 17px; line-height: 1.4; resize: vertical; }
     .vision textarea::placeholder { color: #bfdbfe; }
     .board { list-style: none; padding: 0; margin: 10px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }

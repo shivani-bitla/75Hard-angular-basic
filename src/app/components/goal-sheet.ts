@@ -46,7 +46,7 @@ import { Goal } from '../services/planner.models';
   styles: [`
     .sheet-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
     .sheet-actions .danger { margin-right: auto; }
-    .num { width: 72px; border: 0; background: #f2f2f7; border-radius: 8px; padding: 6px 8px; font-size: 15px; text-align: right; }
+    .num { width: 72px; border: 0; background: var(--page); border-radius: 8px; padding: 6px 8px; font-size: 15px; text-align: right; }
   `],
 })
 export class GoalSheetComponent implements OnInit {

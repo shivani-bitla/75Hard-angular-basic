@@ -1,7 +1,8 @@
 import { Component, ElementRef, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { Auth, signOut } from '@angular/fire/auth';
-import { Firestore, clearIndexedDbPersistence, terminate, waitForPendingWrites } from '@angular/fire/firestore';
+import { Auth } from '@angular/fire/auth';
+import { Firestore } from '@angular/fire/firestore';
+import { signOutEverywhereOnDevice } from '../services/profile.service';
 import { IconComponent } from './icon';
 
 /** The round initial in a screen header: Friends, time away and sign out. */
@@ -16,6 +17,7 @@ import { IconComponent } from './icon';
     @if (open()) {
       <div class="menu" id="account-menu">
         <p class="who">{{ name() }}</p>
+        <a routerLink="/profile" (click)="close()"><app-icon name="edit" [size]="18" />Profile &amp; theme</a>
         <a routerLink="/friends" (click)="close()"><app-icon name="people" [size]="18" />Friends</a>
         <a routerLink="/away/new" (click)="close()"><app-icon name="plane" [size]="18" />Plan time away</a>
         <button type="button" (click)="logout()"><app-icon name="logout" [size]="18" />Sign out</button>
@@ -55,14 +57,6 @@ export class AccountMenuComponent {
    */
   async logout(): Promise<void> {
     this.open.set(false);
-    await Promise.race([waitForPendingWrites(this.fs), new Promise((r) => setTimeout(r, 3000))]).catch(() => undefined);
-    await signOut(this.auth);
-    try {
-      await terminate(this.fs);
-      await clearIndexedDbPersistence(this.fs);
-    } catch (err) {
-      console.warn('Could not clear offline data', err);
-    }
-    location.assign('/');
+    await signOutEverywhereOnDevice(this.auth, this.fs);
   }
 }
