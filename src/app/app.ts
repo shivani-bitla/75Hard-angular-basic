@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, Injector, computed, effect, inject, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { Auth, user } from '@angular/fire/auth';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -7,7 +7,7 @@ import { IconComponent } from './components/icon';
 import { FocusOnInitDirective } from './components/focus-on-init';
 import { PlannerService } from './services/planner.service';
 import { TimerService } from './services/timer.service';
-import { FriendsService } from './services/friends.service';
+import type { FriendsService } from './services/friends.service';
 import { DiagnosticsService } from './services/diagnostics.service';
 import { ReportComponent } from './components/report';
 import { fmtClock, fmtTime, hhmmFromDate, longDate, todayStr } from './services/date-utils';
@@ -77,6 +77,12 @@ const FULL_SCREEN = /^\/(task\/new|task\/[^/]+\/edit|entry\/|catch-up|away|$)/;
         (click)="diag.reportOpen.set(true)" aria-label="Report a problem"><app-icon name="report" [size]="20" /></button>
     }
     <app-report [context]="reportContext()" />
+
+    @if (signedIn() && !planner.online()) {
+      <div class="net" role="status">Offline · changes are kept on this device and sync when you're back</div>
+    } @else if (planner.syncing()) {
+      <div class="net" role="status"><span class="spinner" aria-hidden="true"></span>Back online · syncing…</div>
+    }
 
     @if (planner.saveError(); as err) {
       <div class="toast" role="alert">
@@ -175,7 +181,9 @@ export class App {
   private router = inject(Router);
   readonly planner = inject(PlannerService);
   readonly timer = inject(TimerService);
-  private friends = inject(FriendsService);
+  private injector = inject(Injector);
+  /** Loaded after sign-in, so its code isn't in the first download. */
+  private friends: FriendsService | null = null;
   /** Created at start so errors and steps are recorded from the first moment. */
   readonly diag = inject(DiagnosticsService);
   readonly tabs = TABS;
@@ -216,15 +224,19 @@ export class App {
     effect(() => {
       if (this.currentUser()) void this.start();
       else if (this.currentUser() === null) {
-        this.friends.stop();
+        this.friends?.stop();
         this.planner.clear();
+        this.timer.clear();
       }
     });
   }
 
   private async start(): Promise<void> {
     await Promise.all([this.planner.init(), this.timer.load()]);
-    void this.friends.start().catch((err) => console.error('Could not start sharing', err));
+    void import('./services/friends.service').then(({ FriendsService }) => {
+      this.friends = this.injector.get(FriendsService);
+      return this.friends.start();
+    }).catch((err) => console.error('Could not start sharing', err));
     const today = todayStr();
     if (this.planner.meta().lastSeen === today) return;
     const gap = await this.planner.findGap(today);

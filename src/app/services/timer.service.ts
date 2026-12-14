@@ -1,13 +1,14 @@
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 import { Auth } from '@angular/fire/auth';
-import { Firestore, deleteDoc, doc, getDoc, setDoc } from '@angular/fire/firestore';
+import { Firestore, Unsubscribe, deleteDoc, doc, onSnapshot, setDoc } from '@angular/fire/firestore';
 import { hhmmFromDate, toDateStr } from './date-utils';
 import { Entry, TimerMode, TimerState } from './planner.models';
-import { PlannerService } from './planner.service';
+import { PlannerService, commit } from './planner.service';
 
 /**
  * The one focus timer. It never starts on its own: it needs a planned task or a named "other" task.
- * Its state is saved to users/{uid}/meta/timer so a reload (or another device) picks it up.
+ * Its state lives in users/{uid}/meta/timer and is watched live, so starting, pausing or
+ * stopping it on one device shows on every other one.
  */
 @Injectable({ providedIn: 'root' })
 export class TimerService {
@@ -19,6 +20,7 @@ export class TimerService {
   private readonly now = signal(Date.now());
   private tick: ReturnType<typeof setInterval> | null = null;
   private loadedFor: string | null = null;
+  private unsub: Unsubscribe | null = null;
 
   readonly running = computed(() => !!this.state());
   readonly paused = computed(() => !!this.state()?.pausedAt);
@@ -55,19 +57,33 @@ export class TimerService {
     return doc(this.fs, `users/${uid}/meta/timer`);
   }
 
-  /** Picks up a timer that was running before a reload. */
-  async load(): Promise<void> {
+  /** Starts watching the timer doc; resolves once its current state is known. */
+  load(): Promise<void> {
     const uid = this.auth.currentUser?.uid ?? null;
-    if (!uid || this.loadedFor === uid) return;
+    if (!uid || this.loadedFor === uid) return Promise.resolve();
+    this.clear();
     this.loadedFor = uid;
-    try {
-      const snap = await getDoc(this.ref());
-      const s = snap.exists() ? (snap.data() as TimerState) : null;
-      this.state.set(s && s.startedAt ? s : null);
-      if (s) this.startTicking();
-    } catch (err) {
-      console.warn('Could not load the timer', err);
-    }
+    return new Promise<void>((resolve) => {
+      let first = true;
+      this.unsub = onSnapshot(this.ref(), (snap) => {
+        const s = snap.exists() ? (snap.data() as TimerState) : null;
+        this.state.set(s && s.startedAt ? s : null);
+        if (this.state()) this.startTicking(); else this.stopTicking();
+        if (first) { first = false; resolve(); }
+      }, (err) => {
+        console.warn('Could not watch the timer', err);
+        if (first) { first = false; resolve(); }
+      });
+    });
+  }
+
+  /** On sign-out: stop watching and forget the timer. */
+  clear(): void {
+    this.unsub?.();
+    this.unsub = null;
+    this.loadedFor = null;
+    this.state.set(null);
+    this.stopTicking();
   }
 
   private startTicking(): void {
@@ -84,11 +100,12 @@ export class TimerService {
   private async persist(): Promise<void> {
     const s = this.state();
     try {
-      if (s) await setDoc(this.ref(), s);
-      else await deleteDoc(this.ref());
+      await commit(s ? setDoc(this.ref(), s) : deleteDoc(this.ref()), (err) => {
+        console.error('Could not save the timer', err);
+        this.planner.saveError.set("Couldn't save the timer. It's still running on this device.");
+      });
     } catch (err) {
       console.error('Could not save the timer', err);
-      this.planner.saveError.set("Couldn't save the timer. It's still running on this device.");
     }
   }
 
