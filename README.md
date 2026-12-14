@@ -101,6 +101,12 @@ on that first load the app creates their public profile at `users/{uid}` and res
 (avatar menu → Profile & theme) changes the name and username (a transaction reserves the new name and
 releases the old one), switches the colour theme, and signs out.
 
+**Your data.** Profile → Download my data saves a `.json` copy of the planner (tasks, days, entries,
+goals, events, time away, vision boards and the theme; not friends, sharing or the profile). Bring in data
+from a file adds such a copy to whichever account is signed in, so people can move to another account or
+restore after deleting one. Items keep their ids, so importing the same copy twice doesn't duplicate, and
+days and vision boards merge with what's there (`src/app/services/data-transfer.service.ts`).
+
 **Deleting an account.** Profile → Delete my account and data. Firebase only deletes an account shortly
 after a sign-in, so if the last one was over 5 minutes ago the person confirms with Google first (a
 redirect on our own domain; the sheet reopens on return). They then type their username. The app stops

@@ -7,6 +7,7 @@ import { AccountMenuComponent } from '../components/account-menu';
 import { IconComponent } from '../components/icon';
 import { ProfileService, USERNAME_RE, signOutEverywhereOnDevice } from '../services/profile.service';
 import { THEMES, ThemeService } from '../services/theme.service';
+import { DataTransferService, PlannerCopy } from '../services/data-transfer.service';
 
 /** Your name, username and colour theme. Accounts are created by signing in with Google. */
 @Component({
@@ -63,6 +64,20 @@ import { THEMES, ThemeService } from '../services/theme.service';
         </div>
         <p class="group-note">Follows you to your other devices.</p>
 
+        <h2 class="group-label" id="data-h">Your data</h2>
+        <div class="group" role="group" aria-labelledby="data-h">
+          <button type="button" class="row link" (click)="downloadCopy()" [disabled]="busy()">
+            @if (exporting()) { <span class="spinner" aria-hidden="true"></span> } @else { <app-icon name="list" [size]="18" /> }
+            <span class="grow"><span class="label">Download my data</span><span class="sub">A file with your tasks, ticks, Done entries, goals, events, time away and vision boards</span></span>
+          </button>
+          <label class="row link" for="p-import">
+            <app-icon name="plus" [size]="18" />
+            <span class="grow"><span class="label">Bring in data from a file</span><span class="sub">Add a downloaded copy to this account, even if it came from another one</span></span>
+          </label>
+          <input id="p-import" type="file" accept="application/json,.json" class="visually-hidden" (change)="pickFile($event)" />
+        </div>
+        @if (dataNote()) { <p class="group-note" [class.err]="dataErr()" role="status">{{ dataNote() }}</p> }
+
         <h2 class="group-label" id="acc-h">Account</h2>
         <div class="group" role="group" aria-labelledby="acc-h">
           <p class="row muted small">Signed in with Google as {{ profile()!.email }}. Your account was created the first time you signed in; there's no separate sign-up.</p>
@@ -71,6 +86,28 @@ import { THEMES, ThemeService } from '../services/theme.service';
         </div>
       }
     </div>
+
+    @if (incoming(); as c) {
+      <div class="sheet-backdrop" (click)="closeImport()">
+        <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="imp-t" (click)="$event.stopPropagation()" (keydown.escape)="closeImport()">
+          <div class="grab" aria-hidden="true"></div>
+          <h2 id="imp-t">Bring this copy in?</h2>
+          <p>Downloaded {{ exportedOn(c) }}{{ c.from ? ' from ' + c.from + '’s planner' : '' }}. It holds:</p>
+          <ul class="gone">
+            @for (x of transfer.counts(c); track x.part) { <li>{{ x.n }} {{ x.label }}</li> } @empty { <li>Nothing (the copy is empty)</li> }
+          </ul>
+          <p class="muted small">It's added to what's already in this account; nothing here is removed. Bringing the same copy in twice doesn't make duplicates.</p>
+          @if (importProgress()) {
+            <div class="loading" role="status"><span class="spinner" aria-hidden="true"></span>{{ importProgress() }}</div>
+          } @else {
+            <div class="group">
+              <button type="button" class="row link center strong" (click)="importCopy(c)" [disabled]="!transfer.counts(c).length">Add to this account</button>
+              <button type="button" class="row link center" (click)="closeImport()">Cancel</button>
+            </div>
+          }
+        </div>
+      </div>
+    }
 
     @if (deleting()) {
       <div class="sheet-backdrop" (click)="closeDelete()">
@@ -151,6 +188,12 @@ export class ProfileComponent {
   readonly busy = signal(false);
   readonly error = signal('');
   readonly saved = signal(false);
+  readonly transfer = inject(DataTransferService);
+  readonly exporting = signal(false);
+  readonly incoming = signal<PlannerCopy | null>(null);
+  readonly importProgress = signal('');
+  readonly dataNote = signal('');
+  readonly dataErr = signal(false);
   readonly deleting = signal(false);
   readonly confirmText = signal('');
   readonly progress = signal('');
@@ -249,6 +292,66 @@ export class ProfileComponent {
     if (msg === 'reauth' || code === 'auth/requires-recent-login') return "Please confirm it's you first, then try again.";
     if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return '';
     return `Something went wrong${code ? ` (${code})` : ''}. Nothing more was deleted; try again.`;
+  }
+
+  async downloadCopy(): Promise<void> {
+    this.exporting.set(true);
+    this.busy.set(true);
+    this.note('', false);
+    try {
+      this.transfer.download(await this.transfer.exportCopy(this.theme.current()));
+      this.note('Downloaded. Keep the file somewhere safe; it holds your planner.', false);
+    } catch (err) {
+      console.error('Download failed', err);
+      this.note("Couldn't make the copy. Check your connection and try again.", true);
+    } finally {
+      this.exporting.set(false);
+      this.busy.set(false);
+    }
+  }
+
+  async pickFile(e: Event): Promise<void> {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = ''; // So picking the same file again still works.
+    if (!file) return;
+    this.note('', false);
+    try {
+      this.incoming.set(await this.transfer.read(file));
+    } catch (err) {
+      this.note((err as Error).message, true);
+    }
+  }
+
+  async importCopy(c: PlannerCopy): Promise<void> {
+    this.importProgress.set('Starting…');
+    try {
+      await this.transfer.importCopy(c, (done, total) => this.importProgress.set(`Adding ${done} of ${total}…`));
+      if (c.theme) await this.theme.choose(c.theme);
+      this.incoming.set(null);
+      this.note('Done. Your planner now includes the copy.', false);
+    } catch (err) {
+      console.error('Import failed', err);
+      this.note((err as Error).message.startsWith('Bringing') ? (err as Error).message
+        : "Couldn't finish bringing it in. Try again: anything already added won't be duplicated.", true);
+      this.incoming.set(null);
+    } finally {
+      this.importProgress.set('');
+    }
+  }
+
+  closeImport(): void {
+    if (!this.importProgress()) this.incoming.set(null);
+  }
+
+  exportedOn(c: PlannerCopy): string {
+    const d = new Date(c.exportedAt);
+    return isNaN(+d) ? 'earlier' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+
+  private note(text: string, err: boolean): void {
+    this.dataNote.set(text);
+    this.dataErr.set(err);
   }
 
   signOut(): Promise<void> {
