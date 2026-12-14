@@ -146,6 +146,8 @@ p.row { margin: 0; }
 .chip.done { background: #ecfdf5; border-color: transparent; color: #065f46; }
 .chip.soft { background: #f3f4f6; border-color: transparent; color: #374151; }
 .chip.warn { background: #fff7ed; border-color: transparent; color: #9a3412; }
+.chip.primary { background: var(--plan); border-color: var(--plan); color: #fff; font-weight: 600; }
+.chip.primary:hover { color: #fff; filter: brightness(1.1); }
 
 /* Buttons. */
 .btn {
