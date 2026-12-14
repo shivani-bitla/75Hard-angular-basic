@@ -101,6 +101,14 @@ on that first load the app creates their public profile at `users/{uid}` and res
 (avatar menu → Profile & theme) changes the name and username (a transaction reserves the new name and
 releases the old one), switches the colour theme, and signs out.
 
+**Deleting an account.** Profile → Delete my account and data. Firebase only deletes an account shortly
+after a sign-in, so if the last one was over 5 minutes ago the person confirms with Google first (a
+redirect on our own domain; the sheet reopens on return). They then type their username. The app stops
+its listeners and sharing, removes them from friends' lists, deletes every collection under
+`users/{uid}/`, releases the username, deletes the profile and then the Firebase Auth user, wipes the
+on-device copy and returns to the landing page. Problem reports in `feedback` are kept. Friend requests
+they had sent are cleared by the recipient's app the next time it lists requests.
+
 Themes are sets of the colour tokens in `styles.css` (`src/app/services/theme.service.ts`): Classic and
 Rose so far. The choice applies from the first frame (kept on the device) and is saved in `meta/state`, so
 it follows the person to other devices. To add one, add an entry to `THEMES`; the palette picker artifact

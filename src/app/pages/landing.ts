@@ -91,6 +91,10 @@ export class LandingComponent {
       this.checking.set(false);
       if (u) { this.busy.set(true); void this.router.navigate(['/day']); }
     });
+    if (new URLSearchParams(location.search).get('deleted') === '1') {
+      this.error.set('Your account and all its data were deleted.');
+      history.replaceState(null, '', '/');
+    }
     // Back from a Google redirect: show we're working on it, then finish signing in.
     if (storage('get')) this.busy.set(true);
     getRedirectResult(this.auth)

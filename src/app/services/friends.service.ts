@@ -164,9 +164,16 @@ export class FriendsService {
       .sort((a, b) => a.displayName.localeCompare(b.displayName));
   }
 
+  /** Pending requests; ones from accounts that have since been deleted are cleared away. */
   async requests(): Promise<Person[]> {
     const snap = await getDocs(collection(this.fs, `users/${this.me.uid}/friendRequests`));
-    return snap.docs.map((d) => ({ uid: d.id, displayName: d.data()['displayName'] || 'Someone' }));
+    const people: Person[] = [];
+    for (const d of snap.docs) {
+      const exists = (await getDoc(doc(this.fs, `users/${d.id}`))).exists();
+      if (exists) people.push({ uid: d.id, displayName: d.data()['displayName'] || 'Someone' });
+      else await deleteDoc(d.ref).catch(() => undefined);
+    }
+    return people;
   }
 
   async sendRequest(to: Person): Promise<void> {

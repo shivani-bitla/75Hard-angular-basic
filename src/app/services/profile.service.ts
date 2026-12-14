@@ -1,9 +1,17 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { Auth, signOut, updateProfile } from '@angular/fire/auth';
 import {
-  Firestore, clearIndexedDbPersistence, collection, doc, getDoc, getDocs, query, runTransaction, setDoc, terminate,
-  updateDoc, waitForPendingWrites, where,
+  Auth, GoogleAuthProvider, deleteUser, getRedirectResult, reauthenticateWithPopup, reauthenticateWithRedirect, signOut, updateProfile,
+} from '@angular/fire/auth';
+import {
+  Firestore, clearIndexedDbPersistence, collection, deleteDoc, doc, getDoc, getDocs, query, runTransaction, setDoc,
+  terminate, updateDoc, waitForPendingWrites, where, writeBatch,
 } from '@angular/fire/firestore';
+
+/** Everything an account owns under users/{uid}/. */
+const OWN_COLLECTIONS = ['tasks', 'days', 'entries', 'goals', 'events', 'away', 'vision', 'meta', 'journal', 'share', 'access', 'friendRequests', 'friends'];
+/** Account deletion needs a fresh sign-in; this long is "fresh". */
+const RECENT_MS = 5 * 60_000;
+const RESUME_KEY = 'allayday-delete-after-reauth';
 
 /** 3–20 characters: lowercase letters, digits, dots and underscores. */
 export const USERNAME_RE = /^[a-z0-9._]{3,20}$/;
@@ -88,6 +96,90 @@ export class ProfileService {
       tx.update(doc(this.fs, `users/${uid}`), { username: next });
     });
     this.profile.update((p) => (p ? { ...p, username: next } : p));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Deleting the account
+  // ---------------------------------------------------------------------------
+
+  /** Firebase only lets an account be deleted shortly after signing in. */
+  signedInRecently(): boolean {
+    const t = Math.max(Date.parse(this.auth.currentUser?.metadata.lastSignInTime ?? '') || 0, this.reauthAt);
+    return Date.now() - t < RECENT_MS;
+  }
+  private reauthAt = 0;
+
+  /** Signs in again with Google to confirm it's really them. Redirects on our own domain, like sign-in. */
+  async confirmIdentity(): Promise<void> {
+    const provider = new GoogleAuthProvider();
+    if (this.auth.config.authDomain === location.hostname) {
+      try { sessionStorage.setItem(RESUME_KEY, '1'); } catch { /* the sheet just won't reopen by itself */ }
+      await reauthenticateWithRedirect(this.me, provider);
+      return;
+    }
+    await reauthenticateWithPopup(this.me, provider);
+    this.reauthAt = Date.now();
+  }
+
+  /** Back from confirmIdentity()'s redirect: finish it. Resolves true if it worked. */
+  async finishReauth(): Promise<boolean> {
+    const result = await getRedirectResult(this.auth);
+    if (result?.user) { this.reauthAt = Date.now(); return true; }
+    return false;
+  }
+
+  /** True once, right after coming back from confirmIdentity()'s redirect. */
+  resumeDeleteAfterReauth(): boolean {
+    try {
+      const flag = sessionStorage.getItem(RESUME_KEY) === '1';
+      sessionStorage.removeItem(RESUME_KEY);
+      return flag;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Deletes everything the account owns, then the account itself:
+   * all planner data, shared summaries and friend access, this person in friends' lists,
+   * the username reservation, the profile, and finally the Firebase Auth user.
+   * Problem reports they sent are kept (they can't be read back from the app to find them).
+   */
+  async deleteAccount(progress: (step: string) => void): Promise<void> {
+    const user = this.me, uid = user.uid;
+    if (!navigator.onLine) throw new Error('offline');
+    if (!this.signedInRecently()) throw new Error('reauth');
+
+    progress('Removing you from friends’ lists…');
+    const friends = await getDocs(collection(this.fs, `users/${uid}/friends`));
+    for (const f of friends.docs) await deleteDoc(doc(this.fs, `users/${f.id}/friends/${uid}`)).catch(() => undefined);
+
+    for (const name of OWN_COLLECTIONS) {
+      progress(`Deleting your ${name === 'days' ? 'ticks' : name}…`);
+      const snap = await getDocs(collection(this.fs, `users/${uid}/${name}`));
+      for (let i = 0; i < snap.docs.length; i += 400) {
+        const batch = writeBatch(this.fs);
+        snap.docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+      }
+    }
+
+    progress('Releasing your username…');
+    const username = (await getDoc(doc(this.fs, `users/${uid}`))).data()?.['username'] as string | undefined;
+    if (username) {
+      const res = await getDoc(doc(this.fs, `usernames/${username}`));
+      if (res.exists() && res.data()['uid'] === uid) await deleteDoc(res.ref);
+    }
+    progress('Deleting your profile…');
+    await deleteDoc(doc(this.fs, `users/${uid}`));
+
+    progress('Closing your account…');
+    await deleteUser(user);
+    try {
+      await terminate(this.fs);
+      await clearIndexedDbPersistence(this.fs);
+    } catch { /* nothing left to protect: the data is gone from the server */ }
+    location.assign('/?deleted=1');
   }
 
   /** For a brand-new account: the email's first part, or that plus digits if it's taken. */
