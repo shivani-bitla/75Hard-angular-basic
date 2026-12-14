@@ -215,7 +215,10 @@ export class App {
   constructor() {
     effect(() => {
       if (this.currentUser()) void this.start();
-      else this.friends.stop();
+      else if (this.currentUser() === null) {
+        this.friends.stop();
+        this.planner.clear();
+      }
     });
   }
 

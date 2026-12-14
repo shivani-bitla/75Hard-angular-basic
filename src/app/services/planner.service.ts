@@ -75,6 +75,13 @@ export class PlannerService {
     return this.initPromise;
   }
 
+  /** On sign-out: drop the cached data so the next sign-in, even as the same person, loads fresh. */
+  clear(): void {
+    this.initPromise = null;
+    this.initUid = null;
+    this.reset();
+  }
+
   private reset(): void {
     this.ready.set(false);
     this.tasks.set([]); this.goals.set([]); this.events.set([]); this.away.set([]);
