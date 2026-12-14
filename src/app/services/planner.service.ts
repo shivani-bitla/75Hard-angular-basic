@@ -24,10 +24,19 @@ function clean<T>(value: T): T {
  * UI moves on after a short wait. Resolves false only if the server refused it.
  */
 export function commit(op: Promise<void>, onError: (err: unknown) => void): Promise<boolean> {
-  const confirmed = op.then(() => true, (err) => { onError(err); return false; });
-  const queued = new Promise<boolean>((r) => setTimeout(() => r(true), navigator.onLine ? 4000 : 0));
+  let settled = false, counted = false;
+  const confirmed = op.then(() => true, (err) => { onError(err); return false; })
+    .finally(() => { settled = true; if (counted) pendingWrites.update((n) => n - 1); });
+  const queued = new Promise<boolean>((r) => setTimeout(() => {
+    // Not confirmed yet: it's saved on this device and waiting to go to the server.
+    if (!settled) { counted = true; pendingWrites.update((n) => n + 1); }
+    r(true);
+  }, navigator.onLine ? 4000 : 0));
   return Promise.race([confirmed, queued]);
 }
+
+/** Changes saved on this device that the server hasn't confirmed yet (this session). */
+export const pendingWrites = signal(0);
 
 /**
  * All of one user's planner data, kept live with Firestore listeners: changes from other devices
@@ -47,6 +56,9 @@ export class PlannerService {
   /** Connection state, for the offline / syncing pill. */
   readonly online = signal(typeof navigator === 'undefined' ? true : navigator.onLine);
   readonly syncing = signal(false);
+  /** Changes waiting to reach the server: this session's, plus any left from before a reload. */
+  readonly pending = pendingWrites;
+  readonly queuedFromBefore = signal(false);
 
   readonly tasks = signal<PlanTask[]>([]);
   readonly goals = signal<Goal[]>([]);
@@ -93,7 +105,7 @@ export class PlannerService {
       if (this.initFailed) { this.initPromise = null; await this.init(); }
       for (const m of [...this.failedMonths()]) void this.ensureMonth(m);
       if (this.saveError()?.includes('offline')) this.saveError.set(null);
-      await Promise.race([waitForPendingWrites(this.fs), new Promise((r) => setTimeout(r, 15_000))]);
+      await Promise.race([waitForPendingWrites(this.fs).then(() => this.queuedFromBefore.set(false)), new Promise((r) => setTimeout(r, 15_000))]);
     } catch (err) {
       console.warn('Resync failed', err);
     } finally {
@@ -195,6 +207,17 @@ export class PlannerService {
     const today = todayStr();
     await this.ensureRange(addDays(today, -7), addDays(today, 7));
     this.ready.set(true);
+    this.watchQueuedFromBefore();
+  }
+
+  /**
+   * Changes made offline last time are kept on the device and sent once the server can be
+   * reached. If some are still waiting after a moment, say so until they're through.
+   */
+  private watchQueuedFromBefore(): void {
+    let done = false;
+    void waitForPendingWrites(this.fs).then(() => { done = true; this.queuedFromBefore.set(false); }, () => undefined);
+    setTimeout(() => { if (!done) this.queuedFromBefore.set(true); }, 800);
   }
 
   /** Makes sure the public profile exists (friends search) and turns old daily habits into repeating tasks once. */

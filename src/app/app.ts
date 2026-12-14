@@ -79,9 +79,12 @@ const FULL_SCREEN = /^\/(task\/new|task\/[^/]+\/edit|entry\/|catch-up|away|$)/;
     <app-report [context]="reportContext()" />
 
     @if (signedIn() && !planner.online()) {
-      <div class="net" role="status">Offline · changes are kept on this device and sync when you're back</div>
+      <div class="net" role="status">Offline · {{ waitingText() || 'changes' }} kept on this device, sent when you're back</div>
     } @else if (planner.syncing()) {
-      <div class="net" role="status"><span class="spinner" aria-hidden="true"></span>Back online · syncing…</div>
+      <div class="net" role="status"><span class="spinner" aria-hidden="true"></span>Back online · syncing{{ waitingText() ? ' ' + waitingText() : '' }}…</div>
+    } @else if (signedIn() && waitingText()) {
+      <div class="net" role="status"><span class="spinner" aria-hidden="true"></span>{{ waitingText() }} waiting to sync
+        <button type="button" (click)="planner.resync()">Sync now</button></div>
     }
 
     @if (planner.saveError(); as err) {
@@ -206,6 +209,12 @@ export class App {
     timerRunning: this.timer.running(),
     lastToast: this.planner.saveError(),
   }));
+  /** "3 changes" saved on the device but not yet confirmed by the server. */
+  readonly waitingText = computed(() => {
+    const n = this.planner.pending();
+    if (n > 0) return `${n} change${n === 1 ? '' : 's'}`;
+    return this.planner.queuedFromBefore() ? 'saved changes' : '';
+  });
   readonly showBar = computed(() => this.timer.running() && !this.url().startsWith('/focus'));
   readonly gap = signal<[string, string] | null>(null);
 

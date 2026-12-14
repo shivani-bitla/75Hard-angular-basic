@@ -93,6 +93,37 @@ them from the app. Read them in the Firebase console under Firestore → `feedba
 
 All dates are local `YYYY-MM-DD` strings and times local `HH:mm` strings.
 
+## Sync, offline and saving
+
+**Live listeners, not polling.** The planner subscribes to Firestore with `onSnapshot`: tasks, goals,
+events, time away, vision, every month that has been opened (days and entries), and the focus timer
+(`meta/timer`). Firestore pushes a change to every open device as soon as it's written, usually within
+a second. Polling would only add cost (a read per collection per interval, changed or not) and delay
+(up to the interval), so there is none. `meta/state` and the profile are read once, because only this
+app writes them.
+
+**On-device copy.** Firestore runs with `persistentLocalCache` (IndexedDB, shared across tabs). The app
+opens from that copy, works offline, and the listeners correct it from the server once connected.
+
+**Saving.** Every change is written straight away (no Save buttons to forget), first to the on-device
+copy and then to the server. `commit()` in `planner.service.ts` waits for the server for at most 4 seconds
+online, or not at all offline, so the screen never hangs; a change not yet confirmed counts as waiting.
+Firestore keeps waiting changes in IndexedDB and sends them when the connection is back, even after the
+app was closed and reopened. Only a refusal from the server (for example `permission-denied`) shows an
+error.
+
+**Coming back.** On the browser's `online` event, or on returning to the app after more than a minute
+away (phones freeze background tabs), `resync()` restarts Firestore's connection so listeners catch up at
+once instead of after its back-off, retries anything that failed to load, and waits for queued changes.
+A pill at the top shows the state: offline (with how many changes are kept on the device), back online
+and syncing, or changes still waiting with a **Sync now** button.
+
+**Signing out** sends waiting changes (up to 3 seconds), signs out, clears the on-device copy so the next
+person on that browser can't read it, and reloads.
+
+**Signing in** disables the sign-in buttons until Firebase has restored any existing session, then covers
+the page while a sign-in is under way, so repeat taps can't start a second sign-in or a redirect loop.
+
 ## Firestore rules
 
 `firestore.rules` allows the owner to read and write the collections above. Deploy them before using this version, or saves will fail:

@@ -75,7 +75,10 @@ function storage(op: 'get' | 'set' | 'clear'): boolean {
 export class LandingComponent {
   private auth = inject(Auth);
   private router = inject(Router);
+  /** Signing in: buttons are disabled and a blocker covers the page so repeat taps can't start a second sign-in. */
   readonly busy = signal(false);
+  /** Until Firebase says whether someone is already signed in, sign-in buttons stay disabled. */
+  readonly checking = signal(true);
   readonly error = signal('');
   readonly spotlights = SPOTLIGHTS;
   readonly extras = EXTRAS;
@@ -84,7 +87,10 @@ export class LandingComponent {
 
   constructor() {
     // Signed-in people came for their planner, not the pitch.
-    user(this.auth).pipe(take(1)).subscribe((u) => { if (u) this.router.navigate(['/day']); });
+    user(this.auth).pipe(take(1)).subscribe((u) => {
+      this.checking.set(false);
+      if (u) { this.busy.set(true); void this.router.navigate(['/day']); }
+    });
     // Back from a Google redirect: show we're working on it, then finish signing in.
     if (storage('get')) this.busy.set(true);
     getRedirectResult(this.auth)
@@ -94,9 +100,11 @@ export class LandingComponent {
   }
 
   async login() {
+    if (this.busy() || this.checking()) return; // Ignore repeat taps while a sign-in is under way.
     this.busy.set(true);
     this.error.set('');
     const provider = new GoogleAuthProvider();
+    let leaving = false;
     try {
       // Where the sign-in handler is on our own domain, a full-page redirect is the
       // most reliable flow (popups fail in in-app browsers such as the one in Claude
@@ -104,21 +112,24 @@ export class LandingComponent {
       // domain, where Safari blocks redirect sign-in, so use a popup there.
       if (this.auth.config.authDomain === location.hostname) {
         storage('set');
+        leaving = true; // Keep the page blocked until the browser has left for Google.
         await signInWithRedirect(this.auth, provider);
-        return; // The page navigates to Google.
+        return;
       }
       const result = await signInWithPopup(this.auth, provider);
-      if (result.user) this.router.navigate(['/day']);
+      if (result.user) { leaving = true; void this.router.navigate(['/day']); }
     } catch (e) {
       const code = (e as { code?: string }).code ?? '';
       if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment'].includes(code)) {
         storage('set');
-        await signInWithRedirect(this.auth, provider).catch((err) => this.fail(err));
+        leaving = true;
+        await signInWithRedirect(this.auth, provider).catch((err) => { leaving = false; this.fail(err); });
         return;
       }
+      leaving = false;
       if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') this.fail(e);
     } finally {
-      this.busy.set(false);
+      if (!leaving) this.busy.set(false);
     }
   }
 
