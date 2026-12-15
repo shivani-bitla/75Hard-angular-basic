@@ -89,7 +89,8 @@ Friends, under `users/{uid}/`:
 Problem reports at `feedback/{id}` (top level): message, page, device, the last 50 errors and warnings,
 the last 30 steps (pages opened and buttons tapped, by label; never field values), and an optional
 screenshot as a small JPEG data URL. Anyone signed in can create one as themselves; nobody can read
-them from the app. Read them in the Firebase console under Firestore → `feedback`.
+them from the app. Read them in the Firebase console under Firestore → `feedback`. To get them in Google Drive as a
+sheet (with screenshots in a folder), set up `tools/feedback-to-drive/` (see its README).
 
 All dates are local `YYYY-MM-DD` strings and times local `HH:mm` strings.
 
