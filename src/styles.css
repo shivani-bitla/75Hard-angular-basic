@@ -21,6 +21,8 @@
 }
 
 * { box-sizing: border-box; }
+/* Anything scrolled into view (focus, anchors) stops below the sticky sheet header. */
+html { scroll-padding-top: 72px; }
 html, body { margin: 0; }
 body {
   font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
