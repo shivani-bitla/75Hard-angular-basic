@@ -17,7 +17,7 @@ import { REPEAT_LABELS, Status } from '../services/planner.models';
       <header class="screen-head">
         <a class="chip" [routerLink]="['/day', date()]"><app-icon name="back" [size]="16" />{{ shortDate(date()) }}</a>
         @if (task()) {
-          <a class="chip" [routerLink]="['/task', task()!.id, 'edit']" [queryParams]="{ date: date() }"><app-icon name="edit" [size]="16" />Edit</a>
+          <a class="chip primary" [routerLink]="['/task', task()!.id, 'edit']" [queryParams]="{ date: date() }"><app-icon name="edit" [size]="16" />Edit</a>
         }
       </header>
 

@@ -6,7 +6,7 @@ import { FocusOnInitDirective } from '../components/focus-on-init';
 import { PlannerService } from '../services/planner.service';
 import { TimerService } from '../services/timer.service';
 import {
-  addDays, hhmmOf, minutesOf, monthKeyOf, monthTitle, newId, shortDate, todayStr,
+  addDays, fmtTime, hhmmOf, minutesOf, monthKeyOf, monthTitle, newId, shortDate, todayStr,
 } from '../services/date-utils';
 import { Deadline, Entry, Kind, PlanTask, REPEAT_LABELS, Repeat } from '../services/planner.models';
 
@@ -23,7 +23,9 @@ interface FormItem { id: string; text: string; done: boolean }
         <button type="button" class="round" (click)="cancel()" aria-label="Cancel"><app-icon name="close" /></button>
         <h1>{{ heading() }}</h1>
         <button type="button" class="round" [class.primary]="mode() === 'plan'" [class.done]="mode() === 'done'"
-          (click)="save()" [disabled]="!valid() || saving()" [attr.aria-label]="saveLabel()"><app-icon name="check" /></button>
+          (click)="save()" [disabled]="!valid() || saving()" [attr.aria-label]="saving() ? 'Saving' : saveLabel()" [attr.aria-busy]="saving()">
+          @if (saving()) { <span class="spinner" aria-hidden="true"></span> } @else { <app-icon name="check" /> }
+        </button>
       </header>
 
       @if (notFound()) {
@@ -43,15 +45,16 @@ interface FormItem { id: string; text: string; done: boolean }
           <input id="f-title" class="field title" placeholder="Title" autocomplete="off" [appFocusOnInit]="isNew()"
             [value]="title()" (input)="title.set(val($event))" (keydown.enter)="save()" />
           <label class="visually-hidden" for="f-desc">Description</label>
-          <textarea id="f-desc" class="field" rows="2" placeholder="Description" [value]="description()" (input)="description.set(val($event))"></textarea>
+          <textarea id="f-desc" class="field desc" rows="4" placeholder="Description" [value]="description()" (input)="description.set(val($event))"></textarea>
         </div>
         @if (linked(); as t) {
           <p class="group-note">Time on your planned task “{{ t.title }}”.</p>
         }
 
         <!-- Date & Time -->
-        <h2 class="group-label" id="g-dt">Date &amp; Time</h2>
         @if (mode() === 'plan') {
+          <details class="sec" open>
+          <summary class="group-label" id="g-dt"><span>Date &amp; Time</span><span class="sum">{{ dtSummary() }}</span><app-icon class="chev" name="next" [size]="14" /></summary>
           <div class="group" role="group" aria-labelledby="g-dt">
             <div class="row">
               <span class="row-icon" style="background:#ef4444"><app-icon name="calendar" [size]="18" /></span>
@@ -107,7 +110,10 @@ interface FormItem { id: string; text: string; done: boolean }
           @if (hasDeadline() && remind() !== 'none') {
             <p class="group-note">Reminders show in the app on the day. Phone notifications aren't set up yet.</p>
           }
+          </details>
         } @else {
+          <details class="sec">
+          <summary class="group-label" id="g-dt"><span>Date &amp; Time</span><span class="sum">{{ dtSummary() }}</span><app-icon class="chev" name="next" [size]="14" /></summary>
           <div class="group" role="group" aria-labelledby="g-dt">
             @if (isNew()) {
               <div class="row">
@@ -127,7 +133,16 @@ interface FormItem { id: string; text: string; done: boolean }
               <div class="row"><label class="grow label" for="f-ddate">Date</label><input id="f-ddate" type="date" [max]="today" [value]="date()" (change)="date.set(val($event))" /></div>
               @if (!noTimes()) {
                 <div class="row"><label class="grow label" for="f-start">Started</label><input id="f-start" type="time" [value]="start()" (change)="start.set(val($event))" /></div>
-                <div class="row"><label class="grow label" for="f-stop">Stopped</label><input id="f-stop" type="time" [value]="stop()" (change)="stop.set(val($event))" /></div>
+                @if (canContinue()) {
+                  <div class="row">
+                    <span class="row-icon" style="background:var(--done)"><app-icon name="timer" [size]="18" /></span>
+                    <label class="grow" for="sw-going"><span class="label">Still going</span><span class="sub">{{ ongoing() ? 'Keeps timing from ' + fmtTime(start()) + ' until you stop it' : 'Switch on if you haven’t stopped yet' }}</span></label>
+                    <span class="switch"><input id="sw-going" type="checkbox" role="switch" [checked]="ongoing()" (change)="ongoing.set(on($event))" /></span>
+                  </div>
+                }
+                @if (!continuing()) {
+                  <div class="row"><label class="grow label" for="f-stop">Stopped</label><input id="f-stop" type="time" [value]="stop()" (change)="stop.set(val($event))" /></div>
+                }
               }
               <div class="row">
                 <label class="grow" for="sw-notimes"><span class="label">Don't remember the times</span><span class="sub">It's logged for the day without times</span></label>
@@ -143,21 +158,23 @@ interface FormItem { id: string; text: string; done: boolean }
                 </select>
               </div>
             }
-            @if (linked() && !(when() === 'now' && isNew())) {
+            @if (linked() && !(when() === 'now' && isNew()) && !continuing()) {
               <div class="row">
                 <label class="grow" for="sw-fin"><span class="label">Finished it</span><span class="sub">{{ finished() ? 'Marks the planned task done' : 'Marks it partly done' }}</span></label>
                 <span class="switch"><input id="sw-fin" type="checkbox" role="switch" [checked]="finished()" (change)="finished.set(on($event))" /></span>
               </div>
             }
           </div>
+          </details>
           @if (timesError()) { <p class="group-note err" role="alert">{{ timesError() }}</p> }
-          @if (when() === 'now' && isNew() && timer.running()) {
+          @if (((when() === 'now' && isNew()) || continuing()) && timer.running()) {
             <p class="group-note err" role="alert">A timer is already running for “{{ timer.state()?.title }}”. Stop it first.</p>
           }
 
-          <h2 class="group-label" id="g-how">How did it go?</h2>
+          <details class="sec">
+          <summary class="group-label" id="g-how"><span>How did it go?</span><span class="sum">{{ howSummary() }}</span><app-icon class="chev" name="next" [size]="14" /></summary>
           <div class="group" role="group" aria-labelledby="g-how">
-            @if (when() === 'now' && isNew()) {
+            @if ((when() === 'now' && isNew()) || continuing()) {
               <p class="row muted small">Asked when you stop the timer.</p>
             } @else {
               <div class="row col"><span class="label">Feeling</span><app-feeling-picker [(value)]="feeling" /></div>
@@ -165,10 +182,12 @@ interface FormItem { id: string; text: string; done: boolean }
             }
           </div>
           <p class="group-note">Optional. Helps you spot what drains you and what gets easier.</p>
+          </details>
         }
 
         <!-- Organisation -->
-        <h2 class="group-label" id="g-org">Organisation</h2>
+        <details class="sec" [open]="mode() === 'plan'">
+        <summary class="group-label" id="g-org"><span>Checklist &amp; goal</span><span class="sum">{{ orgSummary() }}</span><app-icon class="chev" name="next" [size]="14" /></summary>
         <div class="group" role="group" aria-labelledby="g-org">
           @if (mode() === 'done') {
             <div class="row col">
@@ -180,7 +199,8 @@ interface FormItem { id: string; text: string; done: boolean }
             </div>
           }
           <div class="row col">
-            <span class="label" id="items-l">Items</span>
+            <span class="label" id="items-l">Checklist</span>
+            <span class="sub">Steps inside this {{ kindWord() }}. {{ mode() === 'done' ? 'Tick the ones you did.' : 'Tick them off on the day.' }}</span>
             <ul class="items" aria-labelledby="items-l">
               @for (it of items(); track it.id) {
                 <li>
@@ -194,8 +214,8 @@ interface FormItem { id: string; text: string; done: boolean }
               }
             </ul>
             <div class="add-item">
-              <label class="visually-hidden" for="f-item">New item</label>
-              <input id="f-item" placeholder="Add an item" [value]="newItem()" (input)="newItem.set(val($event))" (keydown.enter)="addItem($event)" />
+              <label class="visually-hidden" for="f-item">New step</label>
+              <input id="f-item" placeholder="Add a step" [value]="newItem()" (input)="newItem.set(val($event))" (keydown.enter)="addItem($event)" />
               <button type="button" class="link-btn" (click)="addItem()" [disabled]="!newItem().trim()">Add</button>
             </div>
           </div>
@@ -209,6 +229,7 @@ interface FormItem { id: string; text: string; done: boolean }
           </div>
         </div>
         @if (!goals().length) { <p class="group-note">Add goals on the Month page to link tasks to them.</p> }
+        </details>
 
         @if (!isNew()) {
           <div class="group danger-zone">
@@ -241,13 +262,20 @@ interface FormItem { id: string; text: string; done: boolean }
   `,
   styles: [`
     .top { margin-top: 12px; }
+    .desc { min-height: 120px; }
+    .sec > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; padding-right: 16px; }
+    .sec > summary::-webkit-details-marker { display: none; }
+    .sum { flex: 1; min-width: 0; text-align: right; text-transform: none; letter-spacing: 0; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .chev { flex: none; transition: transform .15s; }
+    .sec[open] > summary .chev { transform: rotate(90deg); }
+    .sec[open] > summary .sum { visibility: hidden; }
     .row.col { flex-direction: column; align-items: stretch; gap: 8px; padding-top: 12px; padding-bottom: 12px; }
     .items { list-style: none; margin: 0; padding: 0; }
     .items li { display: flex; align-items: center; gap: 8px; min-height: 40px; border-bottom: 1px solid var(--line); }
     .items .check, .item-text { flex: 1; }
     .icon-btn { width: 36px; height: 36px; border: 0; background: none; color: var(--muted); border-radius: 50%; display: grid; place-items: center; }
     .add-item { display: flex; gap: 8px; align-items: center; }
-    .add-item input { flex: 1; border: 0; background: #f2f2f7; border-radius: 8px; padding: 10px; font-size: 15px; }
+    .add-item input { flex: 1; border: 0; background: var(--page); border-radius: 8px; padding: 10px; font-size: 15px; }
     .danger-zone { margin-top: 28px; }
     .row.danger { color: var(--danger); font-weight: 600; }
     .err { color: var(--danger); }
@@ -292,6 +320,9 @@ export class TaskFormComponent {
   readonly start = signal('09:00');
   readonly stop = signal('09:30');
   readonly noTimes = signal(false);
+  /** Started but not stopped: save turns it into a running timer from the start time. */
+  readonly ongoing = signal(false);
+  readonly fmtTime = fmtTime;
   readonly feeling = signal<number | null>(null);
   readonly difficulty = signal<number | null>(null);
   readonly kind = signal<Kind | null>(null);
@@ -307,7 +338,7 @@ export class TaskFormComponent {
     this.isNew() ? (this.mode() === 'plan' ? 'New task' : 'Log done') : this.mode() === 'plan' ? 'Edit task' : 'Edit entry',
   );
   readonly saveLabel = computed(() =>
-    this.mode() === 'done' && this.isNew() && this.when() === 'now' ? 'Start timer' : 'Save',
+    this.mode() === 'done' && ((this.isNew() && this.when() === 'now') || this.continuing()) ? 'Start timer' : 'Save',
   );
   readonly goalPeriod = computed(() => monthKeyOf(this.hasDate() || this.mode() === 'done' ? this.date() || this.today : this.today));
   readonly goalMonth = computed(() => monthTitle(this.goalPeriod()));
@@ -317,11 +348,43 @@ export class TaskFormComponent {
     return !!this.task && this.task.repeat !== 'once' && !!from && !!this.task.date && from > this.task.date;
   });
 
+  /** "Still going" is offered for today's times; it becomes a running timer on save. */
+  readonly canContinue = computed(() =>
+    this.mode() === 'done' && !(this.isNew() && this.when() === 'now') && !this.noTimes() && this.date() === this.today,
+  );
+  readonly continuing = computed(() => this.canContinue() && this.ongoing());
+
+  /** One-line summaries shown on collapsed sections. */
+  readonly dtSummary = computed(() => {
+    if (this.mode() === 'plan') {
+      if (!this.hasDate()) return 'Someday';
+      return [shortDate(this.date()), this.hasTime() ? fmtTime(this.time()) : '', this.repeat() !== 'once' ? REPEAT_LABELS[this.repeat()] : '']
+        .filter(Boolean).join(' · ');
+    }
+    if (this.isNew() && this.when() === 'now') return `Start now · ${this.pomodoro() ? 'Pomodoro 25 min' : 'Stopwatch'}`;
+    const day = this.date() ? shortDate(this.date()) : 'No date';
+    if (this.continuing()) return `${day} · ${fmtTime(this.start())} – still going`;
+    return this.noTimes() ? `${day} · No times` : `${day} · ${fmtTime(this.start())}–${fmtTime(this.stop())}`;
+  });
+  readonly howSummary = computed(() =>
+    this.feeling() != null || this.difficulty() != null ? 'Rated' : 'Optional',
+  );
+  readonly orgSummary = computed(() => {
+    const n = this.items().length;
+    const goal = this.goals().find((g) => g.id === this.goalId());
+    const parts = [n ? `${n} step${n === 1 ? '' : 's'}` : '', goal ? goal.text : ''].filter(Boolean);
+    return parts.length ? parts.join(' · ') : 'Optional';
+  });
+
   readonly timesError = computed(() => {
     if (this.mode() !== 'done' || (this.isNew() && this.when() === 'now')) return '';
     if (!this.date()) return 'Pick the day it happened.';
     if (this.date() > this.today) return "Done can't be in the future. Plan it instead.";
     if (this.noTimes()) return '';
+    if (this.continuing()) {
+      if (!this.start()) return 'Add when you started.';
+      return minutesOf(this.start()) > minutesOf(this.planner.nowHHMM()) ? "Started can't be later than now." : '';
+    }
     if (!this.start() || !this.stop()) return 'Add both times, or switch on “Don’t remember the times”.';
     if (minutesOf(this.stop()) <= minutesOf(this.start())) return 'Stopped has to be after Started.';
     return '';
@@ -335,7 +398,7 @@ export class TaskFormComponent {
       if (this.repeat() !== 'once' && this.hasUntil() && (!this.until() || this.until() < this.date())) return false;
       return true;
     }
-    if (this.isNew() && this.when() === 'now') return !this.timer.running();
+    if ((this.isNew() && this.when() === 'now') || this.continuing()) return !this.timer.running() && !this.timesError();
     return !this.timesError();
   });
 
@@ -493,6 +556,18 @@ export class TaskFormComponent {
         await this.timer.start(this.title(), taskId, this.pomodoro() ? 'pomodoro' : 'stopwatch', 25, {
           description: this.description().trim(), kind: this.kind(), items: this.items(),
         });
+        this.leave(['/focus'], {}, true);
+        return;
+      }
+
+      if (this.continuing()) {
+        const [h, m] = this.start().split(':').map(Number);
+        const startedAt = new Date(this.date() + 'T00:00:00');
+        startedAt.setHours(h, m, 0, 0);
+        if (this.entry) await this.planner.deleteEntry(this.entry.id); // The timer saves a fresh entry when stopped.
+        await this.timer.start(this.title(), taskId, 'stopwatch', 25, {
+          description: this.description().trim(), kind: this.kind(), items: this.items(),
+        }, startedAt.getTime());
         this.leave(['/focus'], {}, true);
         return;
       }

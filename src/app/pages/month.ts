@@ -91,6 +91,7 @@ export class MonthComponent {
   readonly sel = signal(todayStr());
 
   readonly summary = computed(() => {
+    if (this.planner.isMonthFailed(this.month())) return "Couldn't load this month";
     if (!this.planner.isMonthLoaded(this.month())) return 'Loading…';
     const entries = this.planner.entries().filter((e) => e.date.startsWith(this.month()));
     const minutes = new Set(entries.map((e) => e.date));

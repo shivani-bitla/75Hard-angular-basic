@@ -13,7 +13,7 @@ Other views:
 - **Focus timer**: Pomodoro (15–50 min) or stopwatch. It only starts on a planned task or a named "Other" task; Stop saves a Done entry and asks whether the task is finished.
 - **Catch-up**: after 2+ days with nothing logged, "Welcome back" offers to fill them in day by day (no times needed, saved as "logged later") or as one stretch of time away.
 - **Time away**: dates, reason, notes, rough counts for repeating tasks, and deadlines that fall inside. Repeating tasks pause, so those days don't count as missed. It can be set ahead of a trip.
-- **Friends**: unchanged. Daily habits from the old version become daily repeating tasks, and ticking them still updates the profile that friends see.
+- **Friends**: find people by username, send and accept requests. Each friend sees only what you allow: daily activity (on by default), what you did, habits, or monthly goals. Plans, notes and feelings stay private.
 
 Phones get bottom tabs; screens 900px and wider get a left rail.
 
@@ -47,12 +47,12 @@ src/app/
     week.ts, month.ts, year.ts
     catch-up.ts         /catch-up/:date?to=
     away.ts             /away/new, /away/:id
-    friends.ts          search users, requests, friends' habit streaks
+    friends.ts          find people, requests, friends' shared progress, per-friend access
   services/
     planner.models.ts   data types
     planner.service.ts  all planner data: signal cache, optimistic Firestore writes
     timer.service.ts    the one running timer (saved so a reload picks it up)
-    task.service.ts     profile, habit logs, friends
+    friends.service.ts  friends, access per friend, publishing share summaries
     date-utils.ts       local YYYY-MM-DD / HH:mm helpers
     auth.guard.ts       blocks app pages when signed out
 ```
@@ -77,7 +77,80 @@ Planner data, owner only, under `users/{uid}/`:
 | `vision/{YYYY}` | Vision statement and tiles |
 | `meta/timer`, `meta/state` | Running timer; last day the app was opened (for catch-up) |
 
+Friends, under `users/{uid}/`:
+
+| Path | What |
+| --- | --- |
+| `friendRequests/{fromUid}` | Pending request; the sender creates it |
+| `friends/{friendUid}` | Accepted friend. The other person can add themselves only when accepting a request |
+| `access/{friendUid}` | What that friend may see: `{ activity, done, habits, goals }`. Owner only; the friend can read their own |
+| `share/{part}` | Summaries of the last 28 days the owner's app publishes. A friend reads a part only while listed in `friends` and allowed in `access` |
+
+Problem reports at `feedback/{id}` (top level): message, page, device, the last 50 errors and warnings,
+the last 30 steps (pages opened and buttons tapped, by label; never field values), and an optional
+screenshot as a small JPEG data URL. Anyone signed in can create one as themselves; nobody can read
+them from the app. Read them in the Firebase console under Firestore → `feedback`. To get them in Google Drive as a
+sheet (with screenshots in a folder), set up `tools/feedback-to-drive/` (see its README).
+
 All dates are local `YYYY-MM-DD` strings and times local `HH:mm` strings.
+
+## Accounts, profile and themes
+
+There is no sign-up form. Firebase Auth creates the account the first time someone signs in with Google;
+on that first load the app creates their public profile at `users/{uid}` and reserves a unique username
+(the first part of their email, plus four digits if taken) at `usernames/{name}`. The Profile page
+(avatar menu → Profile & theme) changes the name and username (a transaction reserves the new name and
+releases the old one), switches the colour theme, and signs out.
+
+**Your data.** Profile → Download my data saves a `.json` copy of the planner (tasks, days, entries,
+goals, events, time away, vision boards and the theme; not friends, sharing or the profile). Bring in data
+from a file adds such a copy to whichever account is signed in, so people can move to another account or
+restore after deleting one. Items keep their ids, so importing the same copy twice doesn't duplicate, and
+days and vision boards merge with what's there (`src/app/services/data-transfer.service.ts`).
+
+**Deleting an account.** Profile → Delete my account and data. Firebase only deletes an account shortly
+after a sign-in, so if the last one was over 5 minutes ago the person confirms with Google first (a
+redirect on our own domain; the sheet reopens on return). They then type their username. The app stops
+its listeners and sharing, removes them from friends' lists, deletes every collection under
+`users/{uid}/`, releases the username, deletes the profile and then the Firebase Auth user, wipes the
+on-device copy and returns to the landing page. Problem reports in `feedback` are kept. Friend requests
+they had sent are cleared by the recipient's app the next time it lists requests.
+
+Themes are sets of the colour tokens in `styles.css` (`src/app/services/theme.service.ts`): Classic and
+Rose so far. The choice applies from the first frame (kept on the device) and is saved in `meta/state`, so
+it follows the person to other devices. To add one, add an entry to `THEMES`; the palette picker artifact
+produces the tokens.
+
+## Sync, offline and saving
+
+**Live listeners, not polling.** The planner subscribes to Firestore with `onSnapshot`: tasks, goals,
+events, time away, vision, every month that has been opened (days and entries), and the focus timer
+(`meta/timer`). Firestore pushes a change to every open device as soon as it's written, usually within
+a second. Polling would only add cost (a read per collection per interval, changed or not) and delay
+(up to the interval), so there is none. `meta/state` and the profile are read once, because only this
+app writes them.
+
+**On-device copy.** Firestore runs with `persistentLocalCache` (IndexedDB, shared across tabs). The app
+opens from that copy, works offline, and the listeners correct it from the server once connected.
+
+**Saving.** Every change is written straight away (no Save buttons to forget), first to the on-device
+copy and then to the server. `commit()` in `planner.service.ts` waits for the server for at most 4 seconds
+online, or not at all offline, so the screen never hangs; a change not yet confirmed counts as waiting.
+Firestore keeps waiting changes in IndexedDB and sends them when the connection is back, even after the
+app was closed and reopened. Only a refusal from the server (for example `permission-denied`) shows an
+error.
+
+**Coming back.** On the browser's `online` event, or on returning to the app after more than a minute
+away (phones freeze background tabs), `resync()` restarts Firestore's connection so listeners catch up at
+once instead of after its back-off, retries anything that failed to load, and waits for queued changes.
+A pill at the top shows the state: offline (with how many changes are kept on the device), back online
+and syncing, or changes still waiting with a **Sync now** button.
+
+**Signing out** sends waiting changes (up to 3 seconds), signs out, clears the on-device copy so the next
+person on that browser can't read it, and reloads.
+
+**Signing in** disables the sign-in buttons until Firebase has restored any existing session, then covers
+the page while a sign-in is under way, so repeat taps can't start a second sign-in or a redirect loop.
 
 ## Firestore rules
 

@@ -1,11 +1,13 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Auth } from '@angular/fire/auth';
 import {
-  Firestore, collection, deleteDoc, doc, documentId, getDoc, getDocs, query, setDoc, updateDoc, where,
+  DocumentData, Firestore, Query, QuerySnapshot, Unsubscribe, collection, deleteDoc, disableNetwork, doc, documentId,
+  enableNetwork, getDoc, onSnapshot, query, setDoc, updateDoc, waitForPendingWrites, where,
 } from '@angular/fire/firestore';
 import {
-  addDays, addMonths, dayOfMonth, daysBetween, hhmmFromDate, minutesOf, monthKeyOf, newId, todayStr, weekdayOf,
+  addDays, addMonths, dayOfMonth, monthTitle, daysBetween, hhmmFromDate, minutesOf, monthKeyOf, newId, todayStr, weekdayOf,
 } from './date-utils';
+import { ProfileService } from './profile.service';
 import {
   Away, DayDoc, Entry, EventItem, Goal, MetaState, PlanTask, Status, Vision,
 } from './planner.models';
@@ -17,15 +19,48 @@ function clean<T>(value: T): T {
   return JSON.parse(JSON.stringify(value));
 }
 
-/** All of one user's planner data, cached in signals and written straight through to Firestore. */
+/**
+ * Waits for Firestore to confirm a write, but not forever: offline (or on a slow link) the
+ * write is already in the local cache and will be sent when the connection is back, so the
+ * UI moves on after a short wait. Resolves false only if the server refused it.
+ */
+export function commit(op: Promise<void>, onError: (err: unknown) => void): Promise<boolean> {
+  let settled = false, counted = false;
+  const confirmed = op.then(() => true, (err) => { onError(err); return false; })
+    .finally(() => { settled = true; if (counted) pendingWrites.update((n) => n - 1); });
+  const queued = new Promise<boolean>((r) => setTimeout(() => {
+    // Not confirmed yet: it's saved on this device and waiting to go to the server.
+    if (!settled) { counted = true; pendingWrites.update((n) => n + 1); }
+    r(true);
+  }, navigator.onLine ? 4000 : 0));
+  return Promise.race([confirmed, queued]);
+}
+
+/** Changes saved on this device that the server hasn't confirmed yet (this session). */
+export const pendingWrites = signal(0);
+
+/**
+ * All of one user's planner data, kept live with Firestore listeners: changes from other devices
+ * (or made while offline and synced later) show up on their own. Writes go to the local cache
+ * at once and to the server as soon as it can be reached.
+ */
 @Injectable({ providedIn: 'root' })
 export class PlannerService {
   private fs = inject(Firestore);
   private auth = inject(Auth);
+  private profiles = inject(ProfileService);
 
   readonly ready = signal(false);
+  /** Month loads in flight, for the progress bar. */
+  readonly loading = signal(0);
   /** Last failed save, shown as a toast. */
   readonly saveError = signal<string | null>(null);
+  /** Connection state, for the offline / syncing pill. */
+  readonly online = signal(typeof navigator === 'undefined' ? true : navigator.onLine);
+  readonly syncing = signal(false);
+  /** Changes waiting to reach the server: this session's, plus any left from before a reload. */
+  readonly pending = pendingWrites;
+  readonly queuedFromBefore = signal(false);
 
   readonly tasks = signal<PlanTask[]>([]);
   readonly goals = signal<Goal[]>([]);
@@ -36,9 +71,69 @@ export class PlannerService {
   private readonly days = signal<Record<string, DayDoc>>({});
   private readonly entryMap = signal<Record<string, Entry>>({});
   private readonly loadedMonths = signal<Set<string>>(new Set());
+  private readonly failedMonths = signal<Set<string>>(new Set());
+  /** Bumped on every reset, so loads started for a previous user are dropped. */
+  private generation = 0;
   private monthLoads = new Map<string, Promise<void>>();
   private initPromise: Promise<void> | null = null;
   private initUid: string | null = null;
+  private initFailed = false;
+  /** Live listeners: the always-on ones, and one per loaded month. */
+  private unsubs: Unsubscribe[] = [];
+  private monthUnsubs = new Map<string, Unsubscribe[]>();
+  private hiddenAt = 0;
+
+  constructor() {
+    if (typeof window === 'undefined') return;
+    window.addEventListener('offline', () => this.online.set(false));
+    window.addEventListener('online', () => { this.online.set(true); void this.resync(); });
+    // Phones freeze background tabs; after a while away, reconnect at once instead of waiting.
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.hiddenAt = Date.now();
+      else if (this.hiddenAt && Date.now() - this.hiddenAt > 60_000) void this.resync();
+    });
+  }
+
+  /**
+   * Back online (or back in the app): restart Firestore's connection so listeners catch up
+   * straight away, retry anything that failed to load, and wait for queued writes to go out.
+   */
+  async resync(): Promise<void> {
+    if (!this.auth.currentUser) return;
+    this.syncing.set(true);
+    try {
+      await disableNetwork(this.fs);
+      await enableNetwork(this.fs);
+      if (this.initFailed) { this.initPromise = null; await this.init(); }
+      for (const m of [...this.failedMonths()]) void this.ensureMonth(m);
+      if (this.saveError()?.includes('offline')) this.saveError.set(null);
+      await Promise.race([waitForPendingWrites(this.fs).then(() => this.queuedFromBefore.set(false)), new Promise((r) => setTimeout(r, 15_000))]);
+    } catch (err) {
+      console.warn('Resync failed', err);
+    } finally {
+      this.syncing.set(false);
+    }
+  }
+
+  /** Listens to a query or doc; resolves on the first snapshot, rejects if that first one fails. */
+  private listen(
+    target: Query<DocumentData>, apply: (snap: QuerySnapshot<DocumentData>) => void, bucket: Unsubscribe[],
+  ): Promise<void> {
+    const gen = this.generation;
+    return new Promise<void>((resolve, reject) => {
+      let first = true;
+      const unsub = onSnapshot(target, (snap) => {
+        if (gen !== this.generation) return;
+        apply(snap);
+        if (first) { first = false; resolve(); }
+      }, (err) => {
+        if (first) { first = false; reject(err); return; }
+        console.error('Live update stopped', err);
+        this.saveError.set(problem('Live updates stopped', err));
+      });
+      bucket.push(unsub);
+    });
+  }
 
   readonly entries = computed(() => Object.values(this.entryMap()));
 
@@ -62,42 +157,69 @@ export class PlannerService {
     if (this.initPromise && this.initUid === uid) return this.initPromise;
     this.initUid = uid;
     this.reset();
+    this.initFailed = false;
     this.initPromise = this.loadAll().catch((err) => {
+      this.initFailed = true;
       console.error('Could not load the planner', err);
-      this.saveError.set("Couldn't load your planner. Check your connection and reload.");
+      this.saveError.set(problem("Couldn't load your planner", err));
       this.ready.set(true);
     });
     return this.initPromise;
   }
 
+  /** On sign-out: drop the cached data so the next sign-in, even as the same person, loads fresh. */
+  clear(): void {
+    this.initPromise = null;
+    this.initUid = null;
+    this.reset();
+  }
+
   private reset(): void {
+    this.unsubs.forEach((u) => u());
+    this.unsubs = [];
+    this.monthUnsubs.forEach((list) => list.forEach((u) => u()));
+    this.monthUnsubs.clear();
     this.ready.set(false);
     this.tasks.set([]); this.goals.set([]); this.events.set([]); this.away.set([]);
     this.visions.set({}); this.days.set({}); this.entryMap.set({});
-    this.loadedMonths.set(new Set()); this.monthLoads.clear();
+    this.loadedMonths.set(new Set()); this.failedMonths.set(new Set()); this.monthLoads.clear();
+    this.generation++;
   }
 
   private async loadAll(): Promise<void> {
-    const list = async <T>(name: string) =>
-      (await getDocs(collection(this.fs, this.path(name)))).docs.map((d) => ({ ...(d.data() as object), id: d.id }) as T);
-    const [tasks, goals, events, away, visionDocs, metaSnap] = await Promise.all([
-      list<PlanTask>('tasks'), list<Goal>('goals'), list<EventItem>('events'), list<Away>('away'),
-      getDocs(collection(this.fs, this.path('vision'))),
-      getDoc(doc(this.fs, this.path('meta', 'state'))),
+    const col = (name: string) => collection(this.fs, this.path(name));
+    const rows = <T>(snap: QuerySnapshot<DocumentData>) => snap.docs.map((d) => ({ ...(d.data() as object), id: d.id }) as T);
+    await Promise.all([
+      this.listen(col('tasks'), (s) => this.tasks.set(rows<PlanTask>(s)
+        .map((t) => ({ ...t, items: t.items ?? [], until: t.until ?? null, deadline: t.deadline ?? null }))), this.unsubs),
+      this.listen(col('goals'), (s) => this.goals.set(rows<Goal>(s)), this.unsubs),
+      this.listen(col('events'), (s) => this.events.set(rows<EventItem>(s)), this.unsubs),
+      this.listen(col('away'), (s) => this.away.set(rows<Away>(s)), this.unsubs),
+      this.listen(col('vision'), (s) => {
+        const visions: Record<string, Vision> = {};
+        s.docs.forEach((d) => (visions[d.id] = d.data() as Vision));
+        this.visions.set(visions);
+      }, this.unsubs),
     ]);
-    this.tasks.set(tasks.map((t) => ({ ...t, items: t.items ?? [], until: t.until ?? null, deadline: t.deadline ?? null })));
-    this.goals.set(goals);
-    this.events.set(events);
-    this.away.set(away);
-    const visions: Record<string, Vision> = {};
-    visionDocs.docs.forEach((d) => (visions[d.id] = d.data() as Vision));
-    this.visions.set(visions);
+    // meta/state is a single doc; read it once (it only holds lastSeen and the seeded flag).
+    const metaSnap = await getDoc(doc(this.fs, this.path('meta', 'state')));
     const meta = metaSnap.exists() ? (metaSnap.data() as MetaState) : { lastSeen: null, seeded: false };
-    this.meta.set({ lastSeen: meta.lastSeen ?? null, seeded: !!meta.seeded });
+    this.meta.set({ lastSeen: meta.lastSeen ?? null, seeded: !!meta.seeded, theme: meta.theme });
     await this.ensureProfileAndSeed();
     const today = todayStr();
     await this.ensureRange(addDays(today, -7), addDays(today, 7));
     this.ready.set(true);
+    this.watchQueuedFromBefore();
+  }
+
+  /**
+   * Changes made offline last time are kept on the device and sent once the server can be
+   * reached. If some are still waiting after a moment, say so until they're through.
+   */
+  private watchQueuedFromBefore(): void {
+    let done = false;
+    void waitForPendingWrites(this.fs).then(() => { done = true; this.queuedFromBefore.set(false); }, () => undefined);
+    setTimeout(() => { if (!done) this.queuedFromBefore.set(true); }, 800);
   }
 
   /** Makes sure the public profile exists (friends search) and turns old daily habits into repeating tasks once. */
@@ -106,8 +228,10 @@ export class PlannerService {
     const snap = await getDoc(profileRef);
     const user = this.auth.currentUser;
     if (!snap.exists()) {
+      // First sign-in: this is where a new account gets its public profile and a unique username.
+      const username = await this.profiles.reserveFirstUsername(user?.email ?? null);
       await setDoc(profileRef, {
-        username: (user?.email?.split('@')[0] ?? `user_${this.uid.slice(0, 5)}`).toLowerCase(),
+        username,
         displayName: user?.displayName || 'Planner',
         startDate: todayStr(), tasksConfig: [], logs: {}, onboarded: true,
       });
@@ -128,35 +252,55 @@ export class PlannerService {
     return this.loadedMonths().has(monthKey);
   }
 
+  isMonthFailed(monthKey: string): boolean {
+    return this.failedMonths().has(monthKey);
+  }
+
   /** Loads one month's day ticks and Done entries. */
   ensureMonth(monthKey: string): Promise<void> {
+    // Signed out (e.g. a page still on screen while logging out): nothing to load.
+    if (!this.auth.currentUser) return Promise.resolve();
     const existing = this.monthLoads.get(monthKey);
     if (existing) return existing;
+    const gen = this.generation;
+    this.failedMonths.update((s) => { const n = new Set(s); n.delete(monthKey); return n; });
+    const bucket: Unsubscribe[] = [];
+    this.monthUnsubs.get(monthKey)?.forEach((u) => u());
+    this.monthUnsubs.set(monthKey, bucket);
+    const inMonth = (date: string) => date.startsWith(monthKey + '-');
     const from = `${monthKey}-01`;
     const to = `${monthKey}-31`;
+    this.loading.update((n) => n + 1);
     const load = (async () => {
-      const [daySnap, entrySnap] = await Promise.all([
-        getDocs(query(collection(this.fs, this.path('days')), where(documentId(), '>=', from), where(documentId(), '<=', to))),
-        getDocs(query(collection(this.fs, this.path('entries')), where(documentId(), '>=', from), where(documentId(), '<=', to + '~'))),
+      // Each listener replaces this month's slice whenever anything in it changes.
+      await Promise.all([
+        this.listen(query(collection(this.fs, this.path('days')), where(documentId(), '>=', from), where(documentId(), '<=', to)), (snap) => {
+          const days = Object.fromEntries(Object.entries(this.days()).filter(([d]) => !inMonth(d)));
+          snap.docs.forEach((d) => {
+            const data = d.data() as Partial<DayDoc>;
+            days[d.id] = { status: data.status ?? {}, items: data.items ?? {}, feeling: data.feeling ?? null };
+          });
+          this.days.set(days);
+        }, bucket),
+        this.listen(query(collection(this.fs, this.path('entries')), where(documentId(), '>=', from), where(documentId(), '<=', to + '~\uf8ff')), (snap) => {
+          const entries = Object.fromEntries(Object.entries(this.entryMap()).filter(([, e]) => !inMonth(e.date)));
+          snap.docs.forEach((d) => {
+            const e = d.data() as Entry;
+            entries[e.id ?? d.id] = { ...e, id: e.id ?? d.id, items: e.items ?? [] };
+          });
+          this.entryMap.set(entries);
+        }, bucket),
       ]);
-      const days = { ...this.days() };
-      daySnap.docs.forEach((d) => {
-        const data = d.data() as Partial<DayDoc>;
-        days[d.id] = { status: data.status ?? {}, items: data.items ?? {}, feeling: data.feeling ?? null };
-      });
-      this.days.set(days);
-      const entries = { ...this.entryMap() };
-      entrySnap.docs.forEach((d) => {
-        const e = d.data() as Entry;
-        entries[e.id ?? d.id] = { ...e, id: e.id ?? d.id, items: e.items ?? [] };
-      });
-      this.entryMap.set(entries);
+      if (gen !== this.generation) return; // Another user signed in meanwhile.
       this.loadedMonths.update((s) => new Set(s).add(monthKey));
     })().catch((err) => {
-      this.monthLoads.delete(monthKey);
+      if (gen !== this.generation) return;
+      bucket.forEach((u) => u());
+      this.monthLoads.delete(monthKey); // So the next visit (or coming back online) tries again.
+      this.failedMonths.update((s) => new Set(s).add(monthKey));
       console.error('Could not load', monthKey, err);
-      this.saveError.set("Couldn't load this month. Check your connection.");
-    });
+      this.saveError.set(problem(`Couldn't load ${monthTitle(monthKey)}`, err));
+    }).finally(() => this.loading.update((n) => n - 1));
     this.monthLoads.set(monthKey, load);
     return load;
   }
@@ -291,15 +435,19 @@ export class PlannerService {
   // Writing (local first, then Firestore)
   // ---------------------------------------------------------------------------
 
-  private async write(path: string, data: object | null, merge = false): Promise<boolean> {
+  private write(path: string, data: object | null, merge = false): Promise<boolean> {
     try {
-      if (data === null) await deleteDoc(doc(this.fs, path));
-      else await setDoc(doc(this.fs, path), clean(data), merge ? { merge: true } : {});
-      return true;
+      const op = data === null
+        ? deleteDoc(doc(this.fs, path))
+        : setDoc(doc(this.fs, path), clean(data), merge ? { merge: true } : {});
+      return commit(op, (err) => {
+        console.error('Save failed', path, err);
+        this.saveError.set(problem("Couldn't save", err));
+      });
     } catch (err) {
       console.error('Save failed', path, err);
-      this.saveError.set("Couldn't save. Check your connection and try again.");
-      return false;
+      this.saveError.set(problem("Couldn't save", err));
+      return Promise.resolve(false);
     }
   }
 
@@ -418,4 +566,13 @@ export class PlannerService {
   nowHHMM(): string {
     return hhmmFromDate(new Date());
   }
+}
+
+/** A user-facing error line that names the cause, so a rules problem isn't mistaken for a bad connection. */
+function problem(what: string, err: unknown): string {
+  const code = String((err as { code?: string })?.code ?? '');
+  if (code === 'permission-denied') return `${what}: access was refused (permission-denied). Sign out and in again; if it keeps happening, the database rules need updating.`;
+  if (code === 'unavailable') return `${what}: you seem to be offline. Check your connection and try again.`;
+  if (code === 'unauthenticated' || (err as Error)?.message === 'Not signed in') return `${what}: you're signed out. Sign in again.`;
+  return `${what}${code ? ` (${code})` : ''}. Check your connection and try again.`;
 }

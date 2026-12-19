@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, Injector, computed, effect, inject, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { Auth, user } from '@angular/fire/auth';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -7,6 +7,10 @@ import { IconComponent } from './components/icon';
 import { FocusOnInitDirective } from './components/focus-on-init';
 import { PlannerService } from './services/planner.service';
 import { TimerService } from './services/timer.service';
+import type { FriendsService } from './services/friends.service';
+import { DiagnosticsService } from './services/diagnostics.service';
+import { ThemeService } from './services/theme.service';
+import { ReportComponent } from './components/report';
 import { fmtClock, fmtTime, hhmmFromDate, longDate, todayStr } from './services/date-utils';
 
 const TABS = [
@@ -22,7 +26,7 @@ const FULL_SCREEN = /^\/(task\/new|task\/[^/]+\/edit|entry\/|catch-up|away|$)/;
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, IconComponent, FocusOnInitDirective],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, IconComponent, FocusOnInitDirective, ReportComponent],
   template: `
     <a class="skip visually-hidden-focusable" href="#main">Skip to content</a>
     @if (chrome()) {
@@ -36,12 +40,19 @@ const FULL_SCREEN = /^\/(task\/new|task\/[^/]+\/edit|entry\/|catch-up|away|$)/;
         <a class="rail-only" routerLink="/friends" routerLinkActive="on" ariaCurrentWhenActive="page">
           <span class="pill"><app-icon name="people" /></span>Friends
         </a>
+        <button type="button" class="rail-only report-link" (click)="diag.reportOpen.set(true)">
+          <span class="pill"><app-icon name="report" /></span>Report a problem
+        </button>
       </nav>
     }
 
+    @if (planner.loading() > 0 && planner.ready()) { <div class="progress" role="progressbar" aria-label="Loading"></div> }
+
     <main id="main" [class.with-chrome]="chrome()" [class.with-bar]="chrome() && showBar()">
-      @if (signedIn() && !planner.ready() && !isLanding()) {
-        <p class="empty" role="status">Loading your planner…</p>
+      @if (authPending() && !isLanding()) {
+        <div class="loading" role="status"><span class="spinner" aria-hidden="true"></span>Signing you in…</div>
+      } @else if (signedIn() && !planner.ready() && !isLanding()) {
+        <div class="loading" role="status"><span class="spinner" aria-hidden="true"></span>Loading your planner…</div>
       } @else {
         <router-outlet />
       }
@@ -60,6 +71,21 @@ const FULL_SCREEN = /^\/(task\/new|task\/[^/]+\/edit|entry\/|catch-up|away|$)/;
           <app-icon name="stop" [size]="12" [fill]="true" />Stop
         </button>
       </div>
+    }
+
+    @if (showReportButton()) {
+      <button type="button" class="report-fab report-ui" [class.chrome]="chrome()" [class.lift]="chrome() && showBar()"
+        (click)="diag.reportOpen.set(true)" aria-label="Report a problem"><app-icon name="report" [size]="20" /></button>
+    }
+    <app-report [context]="reportContext()" />
+
+    @if (signedIn() && !planner.online()) {
+      <div class="net" role="status">Offline · {{ waitingText() || 'changes' }} kept on this device, sent when you're back</div>
+    } @else if (planner.syncing()) {
+      <div class="net" role="status"><span class="spinner" aria-hidden="true"></span>Back online · syncing{{ waitingText() ? ' ' + waitingText() : '' }}…</div>
+    } @else if (signedIn() && waitingText()) {
+      <div class="net" role="status"><span class="spinner" aria-hidden="true"></span>{{ waitingText() }} waiting to sync
+        <button type="button" (click)="planner.resync()">Sync now</button></div>
     }
 
     @if (planner.saveError(); as err) {
@@ -114,6 +140,14 @@ const FULL_SCREEN = /^\/(task\/new|task\/[^/]+\/edit|entry\/|catch-up|away|$)/;
     .pill { padding: 3px 16px; border-radius: 999px; display: grid; }
     .tabs a.on .pill { background: var(--plan-tint); }
     .brand, .rail-only { display: none !important; }
+    .report-fab {
+      position: fixed; left: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 18; width: 44px; height: 44px;
+      border-radius: 50%; border: 1px solid var(--line); background: rgba(255,255,255,.92); color: var(--muted);
+      display: grid; place-items: center; box-shadow: 0 3px 10px rgba(0,0,0,.12);
+    }
+    .report-fab.chrome { bottom: calc(var(--tabs-h) + 16px); }
+    .report-fab.lift { bottom: calc(var(--tabs-h) + 82px); }
+    .report-link { margin-top: auto; border: 0; background: none; color: var(--muted); }
     .bar {
       position: fixed; left: 12px; right: 12px; bottom: calc(var(--tabs-h) + 10px); z-index: 19; height: 58px;
       border-radius: 16px; background: var(--done-ink); color: #fff; display: flex; align-items: center;
@@ -133,6 +167,8 @@ const FULL_SCREEN = /^\/(task\/new|task\/[^/]+\/edit|entry\/|catch-up|away|$)/;
       }
       .brand { display: block !important; font-weight: 700; font-size: 17px; color: var(--ink); padding: 0 12px 16px; }
       .rail-only { display: flex !important; }
+      .report-fab.chrome { display: none; }
+      .report-link { align-items: center; gap: 4px; font-size: 15px; padding: 4px; border-radius: 12px; text-align: left; }
       .tabs a { flex-direction: row; justify-content: flex-start; gap: 4px; font-size: 15px; padding: 4px; border-radius: 12px; }
       .tabs a.on { background: var(--plan-tint); }
       .tabs a.on .pill { background: none; }
@@ -149,9 +185,18 @@ export class App {
   private router = inject(Router);
   readonly planner = inject(PlannerService);
   readonly timer = inject(TimerService);
+  private injector = inject(Injector);
+  /** Loaded after sign-in, so its code isn't in the first download. */
+  private friends: FriendsService | null = null;
+  /** Created at start so errors and steps are recorded from the first moment. */
+  readonly diag = inject(DiagnosticsService);
+  /** Applies the saved colour theme from the first frame. */
+  private theme = inject(ThemeService);
   readonly tabs = TABS;
 
-  private readonly currentUser = toSignal(user(this.auth), { initialValue: null });
+  /** undefined until Firebase has restored (or ruled out) a session. */
+  private readonly currentUser = toSignal(user(this.auth), { initialValue: undefined });
+  readonly authPending = computed(() => this.currentUser() === undefined);
   readonly signedIn = computed(() => !!this.currentUser());
   private readonly url = toSignal(
     this.router.events.pipe(filter((e) => e instanceof NavigationEnd), map((e) => (e as NavigationEnd).urlAfterRedirects)),
@@ -159,6 +204,20 @@ export class App {
   );
   readonly isLanding = computed(() => this.url().split('?')[0] === '/');
   readonly chrome = computed(() => this.signedIn() && !FULL_SCREEN.test(this.url().split('?')[0]));
+  readonly showReportButton = computed(() =>
+    this.signedIn() && !this.isLanding() && !this.url().startsWith('/focus') && !this.diag.reportOpen(),
+  );
+  readonly reportContext = computed(() => ({
+    plannerReady: this.planner.ready(),
+    timerRunning: this.timer.running(),
+    lastToast: this.planner.saveError(),
+  }));
+  /** "3 changes" saved on the device but not yet confirmed by the server. */
+  readonly waitingText = computed(() => {
+    const n = this.planner.pending();
+    if (n > 0) return `${n} change${n === 1 ? '' : 's'}`;
+    return this.planner.queuedFromBefore() ? 'saved changes' : '';
+  });
   readonly showBar = computed(() => this.timer.running() && !this.url().startsWith('/focus'));
   readonly gap = signal<[string, string] | null>(null);
 
@@ -176,11 +235,20 @@ export class App {
   constructor() {
     effect(() => {
       if (this.currentUser()) void this.start();
+      else if (this.currentUser() === null) {
+        this.friends?.stop();
+        this.planner.clear();
+        this.timer.clear();
+      }
     });
   }
 
   private async start(): Promise<void> {
     await Promise.all([this.planner.init(), this.timer.load()]);
+    void import('./services/friends.service').then(({ FriendsService }) => {
+      this.friends = this.injector.get(FriendsService);
+      return this.friends.start();
+    }).catch((err) => console.error('Could not start sharing', err));
     const today = todayStr();
     if (this.planner.meta().lastSeen === today) return;
     const gap = await this.planner.findGap(today);

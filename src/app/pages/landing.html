@@ -16,7 +16,7 @@
       <a href="#features">Features</a>
       <a href="#how">How it works</a>
     </nav>
-    <button type="button" class="btn" (click)="login()" [disabled]="busy()">Sign in</button>
+    <button type="button" class="btn" (click)="login()" [disabled]="busy() || checking()">Sign in</button>
   </div>
 </header>
 
@@ -30,8 +30,8 @@
         timer, and pick up where you are after the days life gets in the way.
       </p>
       <div class="ctas">
-        <button type="button" class="btn primary big" (click)="login()" [disabled]="busy()">
-          {{ busy() ? 'Signing in…' : 'Get started with Google' }}
+        <button type="button" class="btn primary big" (click)="login()" [disabled]="busy() || checking()">
+          @if (busy()) { <span class="spinner" aria-hidden="true"></span> Signing in… } @else { Get started with Google }
         </button>
         <a class="more" href="#how">See how it works</a>
       </div>
@@ -119,8 +119,8 @@
     <div class="final">
       <h2 id="final-title">Make today a little lighter.</h2>
       <p>Sign in with Google and your planner is ready.</p>
-      <button type="button" class="btn big" (click)="login()" [disabled]="busy()">
-        {{ busy() ? 'Signing in…' : 'Get started with Google' }}
+      <button type="button" class="btn big" (click)="login()" [disabled]="busy() || checking()">
+        @if (busy()) { <span class="spinner" aria-hidden="true"></span> Signing in… } @else { Get started with Google }
       </button>
     </div>
   </div>
@@ -139,4 +139,8 @@
     {{ error() }}
     <button type="button" (click)="error.set('')">Dismiss</button>
   </div>
+}
+
+@if (busy()) {
+  <div class="blocker" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span>Signing you in…</div>
 }

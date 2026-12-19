@@ -27,8 +27,8 @@ const RING = 2 * Math.PI * 108;
 
         <div class="ring-wrap">
           <svg viewBox="0 0 240 240" width="240" height="240" aria-hidden="true">
-            <circle cx="120" cy="120" r="108" fill="none" stroke="#d1fae5" stroke-width="12" />
-            <circle cx="120" cy="120" r="108" fill="none" [attr.stroke]="timer.timesUp() ? '#b45309' : '#047857'" stroke-width="12"
+            <circle cx="120" cy="120" r="108" fill="none" stroke="var(--done-tint)" stroke-width="12" />
+            <circle cx="120" cy="120" r="108" fill="none" [attr.stroke]="timer.timesUp() ? 'var(--warn)' : 'var(--done)'" stroke-width="12"
               stroke-linecap="round" [attr.stroke-dasharray]="ring" [attr.stroke-dashoffset]="ringOffset()" transform="rotate(-90 120 120)" />
           </svg>
           <div class="ring-text" role="timer" [attr.aria-label]="timeAria()">

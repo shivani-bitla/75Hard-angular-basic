@@ -21,6 +21,8 @@
 }
 
 * { box-sizing: border-box; }
+/* Anything scrolled into view (focus, anchors) stops below the sticky sheet header. */
+html { scroll-padding-top: 72px; }
 html, body { margin: 0; }
 body {
   font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -99,7 +101,7 @@ p.row { margin: 0; }
   width: 30px; height: 30px; flex: none; border-radius: 8px; display: grid; place-items: center; color: #fff;
 }
 .row input[type='date'], .row input[type='time'], .row select {
-  border: 0; background: #f2f2f7; border-radius: 8px; padding: 6px 8px; font-size: 15px; color: var(--ink);
+  border: 0; background: var(--page); border-radius: 8px; padding: 6px 8px; font-size: 15px; color: var(--ink);
 }
 .field {
   display: block; width: 100%; border: 0; padding: 12px 16px; font-size: 16px; background: transparent;
@@ -143,9 +145,11 @@ p.row { margin: 0; }
   text-decoration: none;
 }
 .chip[aria-pressed='true'] { background: var(--plan-tint); border-color: var(--plan); color: var(--plan-ink); }
-.chip.done { background: #ecfdf5; border-color: transparent; color: #065f46; }
+.chip.done { background: var(--done-tint); border-color: transparent; color: var(--done-ink); }
 .chip.soft { background: #f3f4f6; border-color: transparent; color: #374151; }
 .chip.warn { background: #fff7ed; border-color: transparent; color: #9a3412; }
+.chip.primary { background: var(--plan); border-color: var(--plan); color: #fff; font-weight: 600; }
+.chip.primary:hover { color: #fff; filter: brightness(1.1); }
 
 /* Buttons. */
 .btn {
@@ -189,6 +193,31 @@ p.row { margin: 0; }
 .stack > * + * { margin-top: 12px; }
 
 .empty { padding: 16px; text-align: center; color: var(--muted); font-size: 14px; }
+
+/* Loading states. */
+.spinner {
+  display: inline-block; width: 18px; height: 18px; flex: none; border-radius: 50%;
+  border: 2px solid currentColor; border-right-color: transparent; animation: spin .7s linear infinite;
+}
+.loading { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 64px 16px; color: var(--muted); font-size: 14px; }
+.loading .spinner { width: 28px; height: 28px; border-width: 3px; color: var(--plan); }
+.progress { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 60; overflow: hidden; background: var(--plan-tint); }
+.progress::after { content: ''; position: absolute; inset: 0; width: 40%; background: var(--plan); animation: slide 1.1s ease-in-out infinite; }
+.blocker {
+  position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 14px; background: rgba(255,255,255,.82); backdrop-filter: blur(2px); color: var(--ink); font-weight: 600; font-size: 15px;
+}
+.blocker .spinner { width: 32px; height: 32px; border-width: 3px; color: var(--plan); }
+.net {
+  position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 70;
+  display: flex; align-items: center; gap: 8px; max-width: calc(100% - 32px); padding: 8px 14px; border-radius: 999px;
+  background: #111827; color: #fff; font-size: 13px; font-weight: 500; box-shadow: 0 4px 14px rgba(0,0,0,.2);
+}
+.net .spinner { width: 14px; height: 14px; }
+.net button { border: 0; background: #fff; color: #111827; border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 700; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@media (prefers-reduced-motion: reduce) { .spinner, .progress::after { animation-duration: 2.5s; } }
 
 /* Bottom sheet dialog. */
 .sheet-backdrop {
